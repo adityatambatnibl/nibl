@@ -12,6 +12,7 @@ What it changes (a copy of every .env is kept as .env.bak-<date> first):
   OIPM       FRONTEND_URL; unused SUPABASE_* lines removed
   NPD        CORS_ORIGINS, APP_BASE_URL, SQL_ECHO=false; unused SUPABASE_TABLE/BUCKET removed
   AI Drawing CORS_ORIGINS, PORTAL_URL, APP_BASE_URL
+  IT Support CORS_ORIGINS, APP_BASE_URL, DB_PASSWORD  (only when its .env exists - ADD-IT-SUPPORT.bat)
   password   the new database password in all four files (when given)
   IIS        the "Force HTTPS" rule in portal web.config is switched on when the
              address is https:// (and off again for http://)
@@ -41,6 +42,10 @@ ENVS = {
     "NPD": ROOT / "applications" / "NPD" / "backend" / ".env",
     "AI Drawing": ROOT / "applications" / "AI-Drawing-Control" / "backend" / ".env",
 }
+# IT Support (Ticketing) is added later on the server (scripts\ADD-IT-SUPPORT.bat): handled when present.
+TICKETING_ENV = ROOT / "applications" / "Ticketing" / "backend" / ".env"
+if TICKETING_ENV.exists():
+    ENVS["IT Support"] = TICKETING_ENV
 WEAK = {"", "root", "admin", "postgres", "password", "1234", "12345", "123456", "nibl", "nibl123"}
 problems: list[str] = []
 notes: list[str] = []
@@ -168,6 +173,14 @@ def main() -> int:
         d = set_key(d, "DATABASE_URL", url_with_password(values(d)["DATABASE_URL"], new_pw))
     data["AI Drawing"] = d
 
+    if "IT Support" in data:
+        t = data["IT Support"]
+        t = set_key(t, "CORS_ORIGINS", pub)
+        t = set_key(t, "APP_BASE_URL", f"{pub}/ticketing")
+        if new_pw:
+            t = set_key(t, "DB_PASSWORD", new_pw)
+        data["IT Support"] = t
+
     for name, path in ENVS.items():
         path.write_text("\n".join(data[name]) + "\n", encoding="utf-8")
     switch_https_rule(https)
@@ -176,8 +189,10 @@ def main() -> int:
     v = {name: values(lines) for name, lines in data.items()}
     jwt = {"Portal": v["Portal"].get("JWT_SECRET_KEY", ""), "OIPM": v["OIPM"].get("JWT_SECRET_KEY", ""),
            "NPD": v["NPD"].get("OIPM_JWT_SECRET", ""), "AI Drawing": v["AI Drawing"].get("PORTAL_JWT_SECRET", "")}
+    if "IT Support" in v:
+        jwt["IT Support"] = v["IT Support"].get("PORTAL_JWT_SECRET", "")
     if len(set(jwt.values())) != 1:
-        problems.append("The sign-in key is not the same in all four .env files - users will be asked to sign in again "
+        problems.append("The sign-in key is not the same in all the .env files - users will be asked to sign in again "
                         "in some apps. Run scripts\\configure_env.py or copy Portal JWT_SECRET_KEY into the others.")
     if any(len(x) < 32 for x in jwt.values()):
         problems.append("A sign-in key is shorter than 32 characters.")
@@ -185,21 +200,26 @@ def main() -> int:
         problems.append("NPD JWT_SECRET is missing or shorter than 32 characters.")
     svc = {k: x.get("PORTAL_SERVICE_KEY", "") for k, x in v.items()}
     if len(set(svc.values())) != 1 or any(len(x) < 32 for x in svc.values()):
-        problems.append("PORTAL_SERVICE_KEY must be the same (32+ characters) in all four .env files.")
+        problems.append("PORTAL_SERVICE_KEY must be the same (32+ characters) in all the .env files.")
 
     pws = {"Portal": v["Portal"].get("DB_PASSWORD", ""), "OIPM": v["OIPM"].get("DB_PASSWORD", ""),
            "NPD": password_in_url(v["NPD"].get("SUPABASE_DB_URL", "")),
            "AI Drawing": password_in_url(v["AI Drawing"].get("DATABASE_URL", ""))}
+    if "IT Support" in v:
+        pws["IT Support"] = v["IT Support"].get("DB_PASSWORD", "")
     if len(set(pws.values())) != 1:
-        problems.append("The database password is not the same in all four .env files.")
+        problems.append("The database password is not the same in all the .env files.")
     if any(x.lower() in WEAK or len(x) < 12 for x in pws.values()):
         problems.append("The database password is weak (e.g. 'root') or shorter than 12 characters - "
                         "run PREPARE-PRODUCTION.bat again and give a strong one.")
 
-    for name, user_key in (("Portal", "SMTP_USERNAME"), ("OIPM", "SMTP_USERNAME"), ("NPD", "SMTP_USER"), ("AI Drawing", "SMTP_USER")):
+    smtp = [("Portal", "SMTP_USERNAME"), ("OIPM", "SMTP_USERNAME"), ("NPD", "SMTP_USER"), ("AI Drawing", "SMTP_USER")]
+    if "IT Support" in v:
+        smtp.append(("IT Support", "SMTP_USER"))
+    for name, user_key in smtp:
         if not v[name].get("SMTP_HOST") or not v[name].get(user_key) or not v[name].get("SMTP_PASSWORD"):
             notes.append(f"{name}: SMTP_HOST / {user_key} / SMTP_PASSWORD not all set - that app cannot send e-mail yet.")
-    for name in ("NPD", "AI Drawing"):
+    for name in [n for n in ("NPD", "AI Drawing", "IT Support") if n in v]:
         if v[name].get("EMAIL_ENABLED", "").lower() != "true":
             notes.append(f"{name}: EMAIL_ENABLED is not true - no e-mails will be sent.")
     if not https:
@@ -210,14 +230,14 @@ def main() -> int:
     print()
     print(f"   Address           : {pub}")
     print(f"   Secure cookie     : {'ON (https)' if https else 'off (http - would break sign-in otherwise)'}")
-    print(f"   Database password : {'changed in all four files' if new_pw else 'not changed'}")
+    print(f"   Database password : {f'changed in all {len(ENVS)} files' if new_pw else 'not changed'}")
     print(f"   Backups of .env   : .env.bak-{stamp} next to each file")
     for x in notes:
         print("   NOTE  " + x)
     for x in problems:
         print("   FIX   " + x)
     print()
-    print("Done - restart the four services (install-services.ps1 -Start) so they read the new settings."
+    print("Done - restart the services so they read the new settings."
           if not problems else "Settings written, but fix the FIX lines above before going live.")
     return 2 if problems else 0
 

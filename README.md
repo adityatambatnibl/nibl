@@ -7,7 +7,8 @@ One sign-in page and one card page. Behind them sit independent applications:
 | — | **Portal**: sign in, sign up, forgot password, cards, portal admin | `/` | `portal/backend` (8010) | `nibl_portal` |
 | 1 | **OIPM**: One Person One Improvement | `/oipm/` | `applications/OIPM/backend` (8000) | `nibl_oipm` |
 | 2 | **NPD**: APQP timelines + order tracking | `/npd/` | `applications/NPD/backend` (8001) | `nibl_npd` |
-| 3 | **AI Drawing Control**: controlled PDF drawings | `/ai-drawing-control/` | `applications/AI-Drawing-Control/backend` (8002) | `nibl_drawing` |
+| 3 | **AI Drawing Control**: controlled PDF drawings | `/drawing-control/` | `applications/AI-Drawing-Control/backend` (8002) | `nibl_drawing` |
+| 4 | **IT Support**: IT ticketing tool (Java / Spring Boot) | `/ticketing/` | `applications/Ticketing/backend` (8003) | `nibl_ticketing` |
 
 The detailed design is in [`shared/documentation/ARCHITECTURE.md`](shared/documentation/ARCHITECTURE.md). What changed during the restructure is in [`shared/documentation/RESTRUCTURE-REPORT.md`](shared/documentation/RESTRUCTURE-REPORT.md).
 
@@ -25,6 +26,8 @@ Browser ── http://nibl ──► IIS
    /npd/api/*     ───────► NPD backend           :8001  nibl_npd     │
    /ai-drawing-control/    applications/AI-Drawing-Control/frontend/dist
    /ai-drawing-control/api/* ► AI Drawing backend :8002  nibl_drawing ┘
+   /ticketing/             applications/Ticketing/frontend/dist
+   /ticketing/api/*, /ticketing/ws-ticketing ► IT Support backend :8003 (Java)  nibl_ticketing
 ```
 
 * **One identity, one password.** These live in the portal (`nibl_portal.users`).
@@ -99,7 +102,9 @@ To start one part on its own, double-click its `run-dev.bat` or use these comman
 | NPD backend | `applications\NPD\backend` → `venv\Scripts\python.exe -m uvicorn main:app --reload --port 8001` | http://localhost:8001/docs |
 | NPD frontend | `applications\NPD\frontend` → `npm run dev` | http://localhost:5175/npd/ |
 | AI Drawing backend | `applications\AI-Drawing-Control\backend` → `venv\Scripts\python.exe -m uvicorn main:app --reload --port 8002` | http://localhost:8002/api/docs |
-| AI Drawing frontend | `applications\AI-Drawing-Control\frontend` → `npm run dev` | http://localhost:5176/ai-drawing-control/ |
+| AI Drawing frontend | `applications\AI-Drawing-Control\frontend` → `npm run dev` | http://localhost:5176/drawing-control/ |
+| IT Support backend | `applications\Ticketing\backend` → `mvnw.cmd spring-boot:run` (JDK 21+) | http://localhost:8003/api/health |
+| IT Support frontend | `applications\Ticketing\frontend` → `npm run dev` | http://localhost:5177/ticketing/ |
 
 > Use the portal address (5173) for normal work. The portal dev server forwards `/oipm`, `/npd`, `/ai-drawing-control` and all APIs, so the sign-in is shared, exactly like on the server.
 
@@ -124,6 +129,16 @@ Example: **Supplier Management**.
 5. **IIS**: add an application `/supplier-management` → its `frontend\dist`, plus a `web.config` that sends `api/*` to `:8003`. Add an NSSM service for `run-prod.bat`.
 
 No other application changes. The portal frontend needs a change only if you want a custom card colour (`portal/frontend/src/constants/projects.js`).
+
+### IT Support (card 4) - the one Java application
+
+IT Support was built separately (Spring Boot + React) and joined the portal with the same contract as the others:
+
+* **Sign-in**: no own login page any more. It accepts the portal token (`PORTAL_JWT_SECRET` = portal `JWT_SECRET_KEY`); `src/session.js` is the JavaScript copy of Drawing Control's `session.ts` + `apiClient.ts`.
+* **Approval**: a person who registers in the portal is created in IT Support as *pending USER*. The IT Support admin approves them in **Users & Approvals** and picks the role: *User*, *IT Engineer* (receives tickets in turn) or *Admin*. The e-mails in `TICKETING_ADMIN_EMAILS` (backend `.env`) are admin from the first click, so somebody can approve the others.
+* **Needs** JDK 21+ on the PC / server. `scripts\BUILD-ALL.bat` builds `backend\target\ticketing.jar`; the NSSM service `NIBL-Ticketing-API` runs it.
+* **IIS**: add the application `/ticketing` → `applications\Ticketing\frontend\dist` and install the IIS feature *WebSocket Protocol* (live ticket updates).
+* The `scripts\switch` side-by-side / go-live scripts do not include IT Support yet; deploy it with BUILD-ALL + install-services.
 
 ## 11. How project cards work
 

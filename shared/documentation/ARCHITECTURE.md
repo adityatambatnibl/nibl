@@ -19,6 +19,8 @@
 | NPD backend | FastAPI, SQLAlchemy async (asyncpg), APScheduler | 8001 | `nibl_npd` | `applications/NPD/backend` |
 | AI Drawing frontend | React 19, Vite, TypeScript, Tailwind 4 | 5176 (dev) | — | `applications/AI-Drawing-Control/frontend` |
 | AI Drawing backend | FastAPI, SQLAlchemy async (asyncpg), APScheduler | 8002 | `nibl_drawing` | `applications/AI-Drawing-Control/backend` |
+| IT Support frontend | React 19, Vite, Tailwind 3 (JSX) | 5177 (dev) | — | `applications/Ticketing/frontend` |
+| IT Support backend | Java 21, Spring Boot 3.5, JPA (Hibernate), STOMP WebSocket | 8003 | `nibl_ticketing` | `applications/Ticketing/backend` |
 
 In production IIS serves all four frontends under one host (`http://nibl`), which keeps the browser session (cookie and local storage) shared.
 
@@ -39,6 +41,7 @@ The signing key is shared:
 | OIPM | `JWT_SECRET_KEY` |
 | NPD | `OIPM_JWT_SECRET` |
 | AI Drawing | `PORTAL_JWT_SECRET` |
+| IT Support | `PORTAL_JWT_SECRET` |
 
 `configure_env.py` copies the old OIPM key into all of them, so tokens issued before the restructure stay valid.
 
@@ -56,6 +59,7 @@ Portal /login ── POST /portal-api/auth/login ──► access token (JSON)  
 | OIPM | Its unchanged `AuthContext` calls `POST /api/v1/auth/refresh`. OIPM's refresh endpoint now also accepts the `portal_refresh_token` cookie, and returns an OIPM access token plus the OIPM user (role). | OIPM `registration_status = approved` and `is_active` (existing code) |
 | NPD | The card opens `/npd/sso`. NPD reads the portal access token from local storage (same site) and its existing SSO swaps it for an NPD session. No token appears in the URL. | NPD `user_apqp.status = approved` (existing code) |
 | AI Drawing | Reads `portal_access_token`. When it is missing or expired it calls `/portal-api/auth/refresh`, then sends it as Bearer. | `drawing.users.status = approved` |
+| IT Support | Same as AI Drawing (`src/session.js`), then `GET /ticketing/api/auth/me` for its role. Keeps one key, `ticketing_user`. | `users.status = APPROVED` and `active` (rows from before single sign-on have no status = approved) |
 
 ### 3.4 Sign out
 
@@ -78,6 +82,7 @@ Implementations:
 | OIPM | `applications/OIPM/backend/app/api/portal.py` (uses `/validate`, so a wrong HOD is reported on the sign-up form, as before) |
 | NPD | `applications/NPD/backend/routes/portal_routes.py` |
 | AI Drawing | `applications/AI-Drawing-Control/backend/routes/portal_routes.py` |
+| IT Support | `applications/Ticketing/backend/src/main/java/com/nibl/ticketing/controller/PortalController.java` |
 
 The applications also call the portal back through `POST /portal-api/internal/users/{id}/password`, using the same key. OIPM uses it so that the OIPM admin's *change password* button still changes the sign-in password.
 
@@ -147,4 +152,6 @@ src/
 
 * **NPD-only accounts** (created inside NPD before single sign-on) received placeholder employee codes (`NPD-…`). Correct them in Portal → Admin if those people need *Forgot password*, because it asks for the employee code.
 * **OIPM's own `/auth/login` and `/auth/register` endpoints still exist**, untouched, but nothing calls them any more. Remove them once the portal is live.
+* **IT Support live updates (`/ticketing/ws-ticketing`) are not signed in**: anyone on the network who opens that socket receives ticket broadcasts, as before the portal. Add a STOMP `CONNECT` token check (ChannelInterceptor) before exposing the site outside the LAN.
+* **IT Support user ids are numbers** inside IT Support; the portal UUID is kept in `users.portal_id`.
 * **The browser's built-in PDF viewer download button cannot be logged** in AI Drawing Control. A pdf.js viewer would close that gap.

@@ -18,6 +18,7 @@ Rules (from the Drawing Control project explanation):
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import re
@@ -119,8 +120,9 @@ async def folder_map() -> FolderMap:
     return FolderMap(by_id, children)
 
 
-async def list_folders() -> list[dict]:
-    """Every folder with the number of drawings directly inside it."""
+async def list_folders(user: User | None = None) -> list[dict]:
+    """Every folder with the number of drawings directly inside it.
+    The "_Deleted archive" holding folder is shown to admins only."""
     fm = await folder_map()
     counts = dict(
         (await db().execute(
@@ -135,6 +137,7 @@ async def list_folders() -> list[dict]:
             "direct_count": int(counts.get(f.id, 0)),
         }
         for f in sorted(fm.by_id.values(), key=lambda f: f.name.lower())
+        if not (f.parent_id is None and f.name.lower() == ARCHIVE_FOLDER.lower() and not (user and is_dc_admin(user)))
     ]
 
 
@@ -193,6 +196,56 @@ async def rename_folder(folder_id: str, name: str, user: User) -> DrawingFolder:
     return folder
 
 
+ARCHIVE_FOLDER = "_Deleted archive"     # old holding folder: Sync / folder delete now erase instead (see purge_drawing)
+
+
+async def purge_drawing(d: Drawing) -> None:
+    """Erases a DELETED drawing for good: its row, revisions and reviews (database cascade) and its PDF
+    files. The audit log entries stay (they only hold the drawing's name and id)."""
+    if d.status != DrawingStatus.DELETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only deleted drawings can be erased.")
+    revs = list(await repo.find_all(select(DrawingRevision).where(DrawingRevision.drawing_id == d.id)))
+    keys = [r.storage_path for r in revs]
+    name = f"{_safe_segment(d.drawing_no)}.pdf".lower()
+    await repo.remove(d)
+
+    def sweep():                                   # the parked copy under library/_deleted/<any folder>/
+        try:
+            base = storage_service.local_path(f"{LIBRARY}/_deleted")
+        except Exception:  # noqa: BLE001
+            return
+        if not base.is_dir():
+            return
+        for dirpath, _dirs, files in os.walk(base, topdown=False):
+            for f in files:
+                if f.lower() == name:
+                    try:
+                        os.remove(os.path.join(dirpath, f))
+                    except OSError:
+                        pass
+            if os.path.normcase(dirpath) != os.path.normcase(str(base)):
+                try:
+                    os.rmdir(dirpath)              # only succeeds when empty
+                except OSError:
+                    pass
+
+    async def cleanup():
+        await storage_service.delete(keys)
+        await asyncio.to_thread(sweep)
+    after_commit(cleanup)
+
+
+async def archive_folder(created_by: str) -> DrawingFolder:
+    """The one top-level folder that keeps deleted drawings whose own folder was removed."""
+    arch = await repo.find_one(select(DrawingFolder).where(
+        DrawingFolder.parent_id.is_(None), func.lower(DrawingFolder.name) == ARCHIVE_FOLDER.lower()
+    ))
+    if arch is None:
+        arch = DrawingFolder(parent_id=None, name=ARCHIVE_FOLDER, created_by=created_by)
+        await repo.add(arch)
+    return arch
+
+
 async def delete_folder(folder_id: str, user: User) -> None:
     folder = await _folder_or_404(folder_id)
     if await repo.exists(select(DrawingFolder.id).where(DrawingFolder.parent_id == folder.id)):
@@ -202,31 +255,30 @@ async def delete_folder(folder_id: str, user: User) -> None:
     )):
         raise HTTPException(status.HTTP_409_CONFLICT, "Only empty folders can be deleted. This folder has drawings.")
 
-    # Deleted drawings are kept for the record, so they cannot go with the folder.
-    # They move up to the parent folder (still deleted, still restorable).
+    # Deleted drawings in a sub-folder move up to the parent (still deleted, restorable); in a
+    # top-level folder there is no parent, so they are erased with it.
     kept = list(await repo.find_all(select(Drawing).where(
         Drawing.folder_id == folder.id, Drawing.status == DrawingStatus.DELETED
     )))
-    if kept and folder.parent_id is None:
-        names = ", ".join(d.drawing_no for d in kept[:5]) + (" ..." if len(kept) > 5 else "")
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"This folder still holds {len(kept)} deleted drawing{'s' if len(kept) != 1 else ''} kept for the record ({names}). "
-            f"Open Drawings -> Deleted, restore {'it' if len(kept) == 1 else 'them'} and move "
-            f"{'it' if len(kept) == 1 else 'them'} to another folder, then delete this folder.",
-        )
     fm = await folder_map()
     label = fm.path_str(folder.id)
-    for d in kept:
-        d.folder_id = folder.parent_id
-    if kept:
-        await repo.touch()
+    dest_id = folder.parent_id
+    dest_label = fm.path_str(dest_id) if dest_id else "erased"
+    if kept and dest_id is None:
+        # A top-level folder has no parent to take its deleted drawings: they are erased with it.
+        for d in kept:
+            await purge_drawing(d)
+    else:
+        for d in kept:
+            d.folder_id = dest_id
+        if kept:
+            await repo.touch()
     dir_key = folder_key(fm, folder.id)
     await repo.remove(folder)
     after_commit(lambda: storage_service.remove_empty_dir(dir_key))
     await audit_service.log(
         "dc_folder_deleted", user, "drawing_folder", folder_id, label,
-        note=(f"{len(kept)} deleted drawing{'s' if len(kept) != 1 else ''} moved to {fm.path_str(folder.parent_id)}: "
+        note=(f"{len(kept)} deleted drawing{'s' if len(kept) != 1 else ''} {'erased' if dest_id is None else 'moved to ' + dest_label}: "
               + ", ".join(d.drawing_no for d in kept)) if kept else None,
     )
 
@@ -583,9 +635,21 @@ async def restore_drawing(drawing_id: str, user: User) -> Drawing:
             f"{d.drawing_no} Rev {rv.rev_label} is back. Please confirm or deny.", f"/view/{d.id}", skip=user.id)
     d.updated_at = now()
     await repo.touch()
-    if rv is not None:
+    fm = await folder_map()
+    gone = deleted_key(fm, d)                     # the parked copy lives under the OLD folder
+    cur = fm.by_id.get(d.folder_id)
+    if cur is not None and cur.parent_id is None and cur.name.lower() == ARCHIVE_FOLDER.lower():
+        # Its own folder was removed (Sync): bring it back under a normal top-level folder.
+        uns = await repo.find_one(select(DrawingFolder).where(
+            DrawingFolder.parent_id.is_(None), func.lower(DrawingFolder.name) == UNSORTED.lower()))
+        if uns is None:
+            uns = DrawingFolder(parent_id=None, name=UNSORTED, created_by=user.name)
+            await repo.add(uns)
+        d.folder_id = uns.id
+        await repo.touch()
         fm = await folder_map()
-        src, lib, gone = rv.storage_path, library_key(fm, d), deleted_key(fm, d)
+    if rv is not None:
+        src, lib = rv.storage_path, library_key(fm, d)
 
         async def put_back():
             await storage_service.publish_copy(src, lib)

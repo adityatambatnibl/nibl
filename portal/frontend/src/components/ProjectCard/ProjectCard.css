@@ -31,6 +31,31 @@
     }
 }
 
+/* Four cards (+ IT Support): one row on wide screens, 2 x 2 on laptops, one column on phones. */
+.module-content .project-cards.has-three.has-four {
+    max-width: 1440px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.module-content .project-cards.has-three.has-four .card-title,
+.module-content .project-cards.has-three.has-four .drawing-card .card-title {
+    font-size: clamp(32px, 2.9vw, 50px);
+    line-height: 1.05;
+}
+
+@media (max-width: 1300px) {
+    .module-content .project-cards.has-three.has-four {
+        max-width: 1000px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 650px) {
+    .module-content .project-cards.has-three.has-four {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* Any application without its own colour (constants/projects.js). */
 .generic-card {
     background: linear-gradient(135deg, #a3261f, #5e0d0a);
@@ -84,3 +109,17 @@
 .project-card .status-missing .status-dot { background: #ffc857; box-shadow: 0 0 0 3px rgba(255, 200, 87, 0.25); }
 .project-card .status-rejected .status-dot,
 .project-card .status-inactive .status-dot { background: #ff8a80; box-shadow: 0 0 0 3px rgba(255, 138, 128, 0.25); }
+
+/* Unread IT Support chat messages: white bell in the top-right corner with the count */
+.project-card { position: relative; }
+.project-card .card-bell {
+    position: absolute; top: 10px; right: 14px; z-index: 3; color: #fff;
+    display: inline-flex; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35));
+}
+.project-card .card-bell-count {
+    position: absolute; top: -7px; right: -9px;
+    min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px;
+    background: #fff; color: #b11217; font-weight: 800; font-size: 11px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 1px 4px rgba(0,0,0,.4);
+}

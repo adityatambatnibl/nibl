@@ -21,6 +21,10 @@ $Apps = @(
     @{ Service = "NIBL-NPD-API";       Dir = "applications\NPD";                LivePort = 8001; TestPort = 9001; Health = "/api/health";        IisPath = "/npd" },
     @{ Service = "NIBL-AIDrawing-API"; Dir = "applications\AI-Drawing-Control"; LivePort = 8002; TestPort = 9002; Health = "/api/health";        IisPath = "/drawing-control" }
 )
+# IT Support (Java / Spring Boot) joins automatically once scripts\ADD-IT-SUPPORT.bat has installed
+# its service. It is NOT part of the one-time switch above, and not in $NiblDbs (never renamed).
+$TicketingApp = @{ Service = "NIBL-Ticketing-API"; Dir = "applications\Ticketing"; LivePort = 8003; TestPort = 9003; Health = "/api/health"; IisPath = "/ticketing"; Java = $true }
+if (Get-Service -Name $TicketingApp.Service -ErrorAction SilentlyContinue) { $Apps += $TicketingApp }
 $NiblDbs  = @("nibl_portal", "nibl_oipm", "nibl_npd", "nibl_drawing")
 $TestSite = "nibl-test"
 
@@ -188,18 +192,38 @@ function Copy-Uploads([hashtable]$cfg) {
     }
 }
 
+function Build-Frontend([hashtable]$a) {
+    $fe = Join-Path $Root "$($a.Dir)\frontend"
+    Say "   building $($a.Dir)\frontend"
+    Push-Location $fe
+    try {
+        if (-not (Test-Path "node_modules")) { & npm.cmd ci --no-audit --no-fund 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { Stop-With "npm ci failed in $fe" } }
+        $out = & npm.cmd run build 2>&1 | ForEach-Object { "$_" }
+        if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 25 | ForEach-Object { Say $_ Red }; Stop-With "Build failed in $fe" }
+    } finally { Pop-Location }
+    if (-not (Test-Path (Join-Path $fe "dist\index.html"))) { Stop-With "No dist\index.html in $fe" }
+    if (-not (Test-Path (Join-Path $fe "dist\web.config"))) { Stop-With "No dist\web.config in $fe" }
+}
+
+# Java backend (IT Support): build target\<name>.jar with JDK 21. A running service locks the
+# jar on Windows, so the service is stopped first (it is started again by Restart-NewServices).
+function Build-Jar([hashtable]$a) {
+    $be = Join-Path $Root "$($a.Dir)\backend"
+    $svc = Get-Service -Name $a.Service -ErrorAction SilentlyContinue
+    if ($svc -and $svc.Status -ne "Stopped") {
+        Stop-Service -Name $a.Service -Force -ErrorAction SilentlyContinue
+        for ($i = 0; $i -lt 30; $i++) { if ((Get-Service $a.Service).Status -eq "Stopped") { break }; Start-Sleep 1 }
+    }
+    Say "   building $($a.Dir)\backend (Java 21, takes 1-3 minutes the first time)"
+    $out = & cmd.exe /c "cd /d `"$be`" && call use-java21.bat && call ensure-maven-wrapper.bat && mvnw.cmd -q -B -DskipTests package" 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 30 | ForEach-Object { Say $_ Red }; Stop-With "Java build failed in $be" }
+    if (-not (Test-Path (Join-Path $be "target\ticketing.jar"))) { Stop-With "No target\ticketing.jar in $be" }
+}
+
 function Build-Frontends {
     foreach ($a in $Apps) {
-        $fe = Join-Path $Root "$($a.Dir)\frontend"
-        Say "   building $($a.Dir)\frontend"
-        Push-Location $fe
-        try {
-            if (-not (Test-Path "node_modules")) { & npm.cmd ci --no-audit --no-fund 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { Stop-With "npm ci failed in $fe" } }
-            $out = & npm.cmd run build 2>&1 | ForEach-Object { "$_" }
-            if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 25 | ForEach-Object { Say $_ Red }; Stop-With "Build failed in $fe" }
-        } finally { Pop-Location }
-        if (-not (Test-Path (Join-Path $fe "dist\index.html"))) { Stop-With "No dist\index.html in $fe" }
-        if (-not (Test-Path (Join-Path $fe "dist\web.config"))) { Stop-With "No dist\web.config in $fe" }
+        Build-Frontend $a
+        if ($a.Java) { Build-Jar $a }
     }
 }
 

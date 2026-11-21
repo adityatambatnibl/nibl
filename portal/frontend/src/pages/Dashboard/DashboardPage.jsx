@@ -16,6 +16,7 @@ export default function DashboardPage() {
     const [projects, setProjects] = useState(null);
     const [error, setError] = useState("");
     const [popup, setPopup] = useState(null);
+    const [chatUnread, setChatUnread] = useState(0);
 
     useEffect(() => {
         let alive = true;
@@ -33,6 +34,27 @@ export default function DashboardPage() {
         })();
         return () => { alive = false; };
     }, [token, refresh]);
+
+    // Unread IT Support chat messages for this user (badge on the IT Support card).
+    // Any failure (no IT Support account yet, app stopped) simply shows no badge.
+    const hasIt = !!projects?.some((p) => p.id === "ticketing" && p.can_open);
+    useEffect(() => {
+        if (!hasIt || !token) return undefined;
+        let alive = true;
+        const load = async () => {
+            try {
+                const r = await fetch("/ticketing/api/tickets/chat-unread", { headers: { Authorization: `Bearer ${token}` } });
+                if (!r.ok) { if (alive) setChatUnread(0); return; }
+                const j = await r.json();
+                if (alive) setChatUnread(Number(j.count) || 0);
+            } catch { if (alive) setChatUnread(0); }
+        };
+        load();
+        const t = setInterval(load, 30000);
+        const onFocus = () => load();
+        window.addEventListener("focus", onFocus);
+        return () => { alive = false; clearInterval(t); window.removeEventListener("focus", onFocus); };
+    }, [hasIt, token]);
 
     async function open(project) {
         if (!project.can_open) {
@@ -54,8 +76,8 @@ export default function DashboardPage() {
                 {error && <div className="error-message" style={{ maxWidth: 640 }}>{error}</div>}
                 {!projects && !error && <BearingSpinner size={64} />}
                 {projects && (
-                    <div className={`project-cards${count >= 3 ? " has-three" : ""}`}>
-                        {projects.map((p, i) => <ProjectCard key={p.id} project={p} index={i} onOpen={open} />)}
+                    <div className={`project-cards${count >= 3 ? " has-three" : ""}${count >= 4 ? " has-four" : ""}`}>
+                        {projects.map((p, i) => <ProjectCard key={p.id} project={p} index={i} onOpen={open} badge={p.id === "ticketing" ? chatUnread : 0} />)}
                     </div>
                 )}
                 {projects && projects.length === 0 && <p>No applications are registered yet.</p>}

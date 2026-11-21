@@ -53,6 +53,12 @@ export interface ImportPreview { folder: string; total: number; ready: number; e
 export interface ImportResult { imported: { file: string; drawing_no: string; folder: string; rev: string }[]; failed: { file: string; reason: string }[]; remaining: number; skipped_existing: number; skipped_invalid: number }
 export interface MyReview extends DrawingRow { revision_id: string; sent_at: string; reminders_sent: number; change_note: string }
 
+export interface SyncResult {
+  ok: boolean; message?: string; needs_confirm?: boolean; missing?: number; sample?: string[]; total?: number;
+  new?: number; revised?: number; relocated?: number; folders_added?: number; deleted?: number; folders_removed?: number; purged?: number;
+  skipped?: { file: string; reason: string }[]; errors?: string[];
+}
+
 const B = "/drawings";
 const d = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
 
@@ -63,6 +69,7 @@ export const dc = {
   myReviews: () => d<MyReview[]>(api.get(`${B}/reviews/mine`)),
   detail: (id: string, revisionId?: string) =>
     d<Detail>(api.get(`${B}/${id}`, { params: revisionId ? { revision_id: revisionId } : {} })),
+  sync: (confirm = false) => d<SyncResult>(api.post(`${B}/sync`, { confirm })),
   folders: () => d<Folder[]>(api.get(`${B}/folders`)),
   createFolder: (name: string, parent_id: string | null) => d(api.post(`${B}/folders`, { name, parent_id })),
   renameFolder: (id: string, name: string) => d(api.put(`${B}/folders/${id}`, { name })),

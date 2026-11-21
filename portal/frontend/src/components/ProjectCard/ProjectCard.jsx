@@ -23,7 +23,17 @@ function LockIcon() {
     );
 }
 
-export default function ProjectCard({ project, index, onOpen }) {
+// White bell (filled) for the unread-chat indicator in the card corner.
+function BellIcon() {
+    return (
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
+            <path d="M12 2a1.5 1.5 0 0 0-1.5 1.5v.6C7.9 4.8 6 7.1 6 9.9V15l-1.7 2.3A1 1 0 0 0 5.1 19h13.8a1 1 0 0 0 .8-1.7L18 15V9.9c0-2.8-1.9-5.1-4.5-5.8v-.6A1.5 1.5 0 0 0 12 2z" />
+            <path d="M9.5 20a2.5 2.5 0 0 0 5 0z" />
+        </svg>
+    );
+}
+
+export default function ProjectCard({ project, index, onOpen, badge = 0 }) {
     const theme = themeFor(project.id);
     const locked = !project.can_open;
     const access = project.access || "approved";
@@ -40,6 +50,12 @@ export default function ProjectCard({ project, index, onOpen }) {
                     ? <span className="lock-badge" aria-label="Locked"><LockIcon /></span>
                     : <span className="arrow">→</span>}
             </div>
+            {!locked && badge > 0 && (
+                <span className="card-bell" title={`${badge} unread chat message${badge === 1 ? "" : "s"}`}>
+                    <BellIcon />
+                    <span className="card-bell-count">{badge > 99 ? "99+" : badge}</span>
+                </span>
+            )}
             <div className="card-body">
                 <div className="card-title">{project.name}</div>
                 <div className="card-subtitle">{project.subtitle}</div>

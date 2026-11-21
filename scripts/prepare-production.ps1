@@ -81,8 +81,9 @@ if ($newPw -and $code -ne 0) {
 
 # ---- 4. restart services -----------------------------------------------------
 if (-not $NoRestart) {
-    foreach ($n in "NIBL-Portal-API", "NIBL-OIPM-API", "NIBL-NPD-API", "NIBL-AIDrawing-API") {
+    foreach ($n in "NIBL-Portal-API", "NIBL-OIPM-API", "NIBL-NPD-API", "NIBL-AIDrawing-API", "NIBL-Ticketing-API") {
         $svc = Get-Service -Name $n -ErrorAction SilentlyContinue
+        if (-not $svc -and $n -eq "NIBL-Ticketing-API") { continue }      # IT Support not added yet
         if ($svc) { Restart-Service -Name $n; Say ("   restarted {0}" -f $n) Green }
         else { Say ("   {0} is not installed yet - run scripts\install-services.ps1 -Start" -f $n) Yellow }
     }

@@ -27,7 +27,9 @@ param(
     [string]$NpdDb      = "",
     # Folders of the OLD running apps - their .env (mail, keys) and OIPM Gmail files are reused.
     [string]$OldOipmDir = "",
-    [string]$OldNpdDir  = ""
+    [string]$OldNpdDir  = "",
+    # IT Support (Ticketing): who is admin there from day one (comma-separated e-mails)
+    [string]$TicketingAdmins = "it@nibl.in"
 )
 
 $ErrorActionPreference = "Continue"
@@ -180,6 +182,40 @@ foreach ($f in @("credentials.json", "token.json")) {
         if ($src) { Copy-Item -LiteralPath $src $dst; Say "   copied $f to applications\OIPM\backend" }
     }
 }
+
+# ---------------------------------------------------------------------------
+Step "Extra  IT Support (Ticketing) - database nibl_ticketing + backend .env"
+# ---------------------------------------------------------------------------
+# A Java (Spring Boot) application: its tables are created by the application itself on first start.
+if ((Val "postgres" "select 1 from pg_database where datname='nibl_ticketing'") -ne "1") {
+    Psql "postgres" @("-c", "CREATE DATABASE nibl_ticketing;") | Out-Null
+    Say "   created database nibl_ticketing" "Green"
+} else { Say "   database nibl_ticketing exists" }
+$tEnv = Join-Path $Root "applications\Ticketing\backend\.env"
+if (-not (Test-Path -LiteralPath $tEnv)) {
+    $p = @{}
+    foreach ($l in Get-Content -LiteralPath (Join-Path $Root "portal\backend\.env") -Encoding UTF8 -ErrorAction SilentlyContinue) {
+        $t = $l.Trim(); if (-not $t -or $t.StartsWith("#") -or -not $t.Contains("=")) { continue }
+        $i = $t.IndexOf("="); $p[$t.Substring(0, $i).Trim()] = $t.Substring($i + 1).Trim().Trim('"').Trim("'")
+    }
+    if (-not $p["JWT_SECRET_KEY"]) { Say "   portal\backend\.env has no JWT_SECRET_KEY - fill applications\Ticketing\backend\.env by hand (see .env.example)" "Yellow" }
+    $lines = @(
+        "# Written by scripts\SETUP.bat from portal\backend\.env. Never commit this file.",
+        "DB_HOST=$($p['DB_HOST'])", "DB_PORT=$($p['DB_PORT'])", "DB_NAME=nibl_ticketing",
+        "DB_USER=$($p['DB_USER'])", "DB_PASSWORD=$($p['DB_PASSWORD'])",
+        "PORTAL_JWT_SECRET=$($p['JWT_SECRET_KEY'])", "PORTAL_SERVICE_KEY=$($p['PORTAL_SERVICE_KEY'])",
+        "# IT Support admins from day one (comma-separated). Everyone else is approved in IT Support -> Users & Approvals.",
+        "TICKETING_ADMIN_EMAILS=$TicketingAdmins",
+        "STORAGE_DIR=../data", "APP_BASE_URL=$PublicUrl/ticketing",
+        "CORS_ORIGINS=$PublicUrl,http://localhost:5173,http://127.0.0.1:5173",
+        "SMTP_HOST=$($p['SMTP_HOST'])", "SMTP_PORT=$($p['SMTP_PORT'])",
+        "SMTP_USER=$($p['SMTP_USERNAME'])", "SMTP_PASSWORD=$($p['SMTP_PASSWORD'])", "EMAIL_ENABLED=true"
+    )
+    # No BOM: Spring Boot would read it as part of the first key.
+    [IO.File]::WriteAllLines($tEnv, $lines, (New-Object Text.UTF8Encoding $false))
+    Say "   wrote applications\Ticketing\backend\.env (admins: $TicketingAdmins)" "Green"
+} else { Say "   applications\Ticketing\backend\.env exists - not changed" }
+if (-not (Get-Command java -ErrorAction SilentlyContinue)) { Say "   Java is not installed: IT Support needs JDK 21+ (https://adoptium.net)" "Yellow" }
 
 Say ""
 Say "==================================================================" "Green"

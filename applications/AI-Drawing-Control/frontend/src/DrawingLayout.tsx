@@ -4,7 +4,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Loading } from "./components/Loading";
 import { goToPortal } from "./session";
 import NotificationBell from "./NotificationBell";
-import { dc, type Counts } from "./api";
+import { dc, type Counts, type SyncResult } from "./api";
 
 interface DcCtx { isAdmin: boolean; counts: Counts | null; refresh: () => void }
 const Ctx = createContext<DcCtx>({ isAdmin: false, counts: null, refresh: () => {} });
@@ -47,6 +47,27 @@ export default function DrawingLayout() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
+  const [syncing, setSyncing] = useState(false);
+  const [syncRes, setSyncRes] = useState<SyncResult | null>(null);
+
+  const runSync = async (confirm: boolean) => {
+    setSyncing(true);
+    try {
+      setSyncRes(await dc.sync(confirm));
+    } catch (e) {
+      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setSyncRes({ ok: false, message: detail || "Sync failed. Please try again." });
+    } finally {
+      setSyncing(false);
+    }
+  };
+  const closeSync = () => {
+    const r = syncRes;
+    setSyncRes(null);
+    if (r?.ok && ((r.new ?? 0) + (r.revised ?? 0) + (r.relocated ?? 0) + (r.deleted ?? 0) + (r.folders_added ?? 0) + (r.folders_removed ?? 0) + (r.purged ?? 0)) > 0) {
+      window.location.reload();     // show the new state everywhere
+    }
+  };
 
   const refresh = useCallback(() => { dc.counts().then(setCounts).catch(() => {}); }, []);
 
@@ -135,6 +156,13 @@ export default function DrawingLayout() {
               </div>
             </div>
             <div className="flex items-center gap-2 lg:gap-3">
+              {isAdmin && (
+                <button onClick={() => runSync(false)} disabled={syncing} title="Sync with the drawings folder"
+                  className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line px-3 py-2 text-[12px] font-semibold text-ink-700 hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600 disabled:opacity-60">
+                  <svg className={syncing ? "animate-spin" : ""} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2M3 12A9 9 0 0 1 18.5 5.8" /><path d="M18.5 2v4h-4M5.5 22v-4h4" /></svg>
+                  <span className="hidden sm:inline">{syncing ? "Syncing..." : "Sync"}</span>
+                </button>
+              )}
               <NotificationBell />
               <button onClick={() => nav("/account")} title="My profile" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-page">
                 <span className="grid h-[38px] w-[38px] place-items-center rounded-full border border-brand-200 bg-brand-50 text-[13px] font-extrabold text-brand-600">{initials}</span>
@@ -155,6 +183,49 @@ export default function DrawingLayout() {
           </main>
         </div>
       </div>
+      {syncRes && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="text-base font-bold text-ink-900">Sync with the drawings folder</h2>
+            {syncRes.needs_confirm ? (
+              <>
+                <p className="mt-3 text-sm text-ink-700">
+                  {syncRes.missing} of {syncRes.total} drawings have no PDF in the drawings folder
+                  {syncRes.sample?.length ? <> (for example: {syncRes.sample.slice(0, 4).join(", ")})</> : null}.
+                </p>
+                <p className="mt-2 text-sm text-ink-500">If the folder was moved or is not connected, press Cancel. Otherwise they are deleted in the app (you can restore them under Drawings → Deleted).</p>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button onClick={() => setSyncRes(null)} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold text-ink-700 hover:bg-page">Cancel</button>
+                  <button onClick={() => runSync(true)} disabled={syncing} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">{syncing ? "Working..." : "Delete them"}</button>
+                </div>
+              </>
+            ) : !syncRes.ok ? (
+              <>
+                <p className="mt-3 text-sm text-ink-700">{syncRes.message || "Sync did not finish."}</p>
+                <div className="mt-5 flex justify-end"><button onClick={() => setSyncRes(null)} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Close</button></div>
+              </>
+            ) : (
+              <>
+                <ul className="mt-3 space-y-1 text-sm text-ink-700">
+                  <li>New drawings added: <b>{syncRes.new ?? 0}</b></li>
+                  <li>New versions (replaced PDFs): <b>{syncRes.revised ?? 0}</b></li>
+                  <li>Drawings moved to another folder: <b>{syncRes.relocated ?? 0}</b></li>
+                  <li>Folders added / removed: <b>{syncRes.folders_added ?? 0}</b> / <b>{syncRes.folders_removed ?? 0}</b></li>
+                  {(syncRes.purged ?? 0) > 0 && <li>Deleted drawings erased for good: <b>{syncRes.purged}</b></li>}
+                  <li>Drawings deleted (PDF removed from the folder): <b>{syncRes.deleted ?? 0}</b></li>
+                </ul>
+                {!!syncRes.skipped?.length && (
+                  <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                    {syncRes.skipped.length} file(s) were not taken in, for example: {syncRes.skipped[0].file} – {syncRes.skipped[0].reason}
+                  </p>
+                )}
+                {!!syncRes.errors?.length && <p className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800">{syncRes.errors.slice(0, 3).join(" · ")}</p>}
+                <div className="mt-5 flex justify-end"><button onClick={closeSync} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">OK</button></div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </Ctx.Provider>
   );
 }

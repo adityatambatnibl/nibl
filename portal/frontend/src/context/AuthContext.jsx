@@ -12,7 +12,7 @@ const USER_KEY = "portal_user";
 
 // Session keys the applications keep in this browser. Cleared on every sign-in
 // and sign-out so one person's session never carries over to the next person.
-const APP_KEYS_LOCAL = ["oipm_access_token", "oipm_user", "access_token", "oipm_current_screen"];
+const APP_KEYS_LOCAL = ["oipm_access_token", "oipm_user", "access_token", "oipm_current_screen", "ticketing_user"];
 const APP_KEYS_SESSION = ["npd_access_token", "access_token"];
 
 function clearAppSessions() {

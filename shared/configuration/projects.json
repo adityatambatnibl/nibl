@@ -52,6 +52,23 @@
         "provision_path": "/portal/users",
         "access_path": "/portal/access/{user_id}"
       }
+    },
+    {
+      "id": "ticketing",
+      "name": "IT Support",
+      "subtitle": "Ticketing Tool",
+      "description": "Raise and track IT support tickets.",
+      "icon": "/logos/ticketing.svg",
+      "order": 4,
+      "status": "active",
+      "launch": {
+        "url": "/ticketing/"
+      },
+      "backend": {
+        "base_url": "http://127.0.0.1:8003/api",
+        "provision_path": "/portal/users",
+        "access_path": "/portal/access/{user_id}"
+      }
     }
   ]
 }

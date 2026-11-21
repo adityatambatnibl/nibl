@@ -148,6 +148,28 @@ Restore one database: `pg_restore -U postgres -h 127.0.0.1 -p <port> -d <db> --c
 4. Restart the services: `install-services.ps1 -Nssm "<path>\nssm.exe" -Start`.
 5. `scripts\SMOKE-TEST.bat`.
 
+## Adding IT Support (Ticketing, card 4) to the live server - once
+
+IT Support is a Java 21 (Spring Boot) application; the other four are Python.
+
+1. On the laptop: commit and push (`.env` files are not pushed - they stay on each machine).
+2. On the server, install **JDK 21** once: Eclipse Temurin 21 (LTS) `.msi` from https://adoptium.net,
+   default folder. Java 27 or other versions may stay installed - the scripts pick JDK 21 themselves.
+3. `scripts\5-UPDATE-LIVE.bat` - gets the new code and updates the four existing apps.
+   The portal now shows the IT Support card; it says "not reachable" until step 4 is done.
+4. `scripts\ADD-IT-SUPPORT.bat` (right after step 3). It:
+   checks JDK 21 / npm / the IIS **WebSocket Protocol** feature (offers to install it),
+   backs up, creates database `nibl_ticketing`, writes `applications\Ticketing\backend\.env`
+   from the portal `.env` (asks who the IT Support admins are), builds the screen and
+   `target\ticketing.jar` (first build downloads Maven + libraries: the server needs internet),
+   installs and starts service `NIBL-Ticketing-API` on port 8003, adds IIS app `/ticketing`,
+   copies the existing portal users into IT Support (they start PENDING) and runs the smoke test.
+   Safe to run again. Log: `scripts\switch\logs\add-it-support-<date>.log`.
+5. The admin opens the IT Support card and approves people in **Users & Approvals**.
+
+From then on `5-UPDATE-LIVE.bat` builds and restarts IT Support with the others, and
+`PREPARE-PRODUCTION.bat` also updates its `.env` (password, address) and restarts it.
+
 ## Rollback
 
-Stop the four `NIBL-*` services, start the old two again, and point IIS back at the old folders. The old database was never changed. To undo step 3 only, copy a `.env.bak-<date>` back over `.env` (and set the old PostgreSQL password again).
+Stop the `NIBL-*` services, start the old two again, and point IIS back at the old folders. The old database was never changed. To undo step 3 only, copy a `.env.bak-<date>` back over `.env` (and set the old PostgreSQL password again).
