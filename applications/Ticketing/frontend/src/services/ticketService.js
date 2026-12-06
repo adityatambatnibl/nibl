@@ -4,6 +4,11 @@ const API = "/ticketing/api/tickets";
 
 const getHeaders = () => ({}); // Authorization is added in session.js
 
+// Only these types may open in a browser tab. Anything else (html, svg, ...) is downloaded, never shown:
+// a page opened from a blob: address runs with this site's rights.
+const SAFE_INLINE = ["application/pdf", "image/png", "image/jpeg", "image/jpg", "text/plain"];
+const baseType = (ct) => (ct || "").split(";")[0].trim().toLowerCase();
+
 export const createTicket = (ticket) => {
   return axios.post(API, ticket, getHeaders());
 };
@@ -18,9 +23,13 @@ export const viewAttachment = async (fileName) => {
             responseType: "blob",
     });
     const contentType = response.headers["content-type"] || "application/octet-stream";
-    const fileBlob = new Blob([response.data], { type: contentType });
+    if (!SAFE_INLINE.includes(baseType(contentType))) {
+      await downloadAttachment(fileName);       // not a safe type: save it, do not open it
+      return;
+    }
+    const fileBlob = new Blob([response.data], { type: baseType(contentType) });
     const fileUrl = window.URL.createObjectURL(fileBlob);
-    window.open(fileUrl, "_blank");
+    window.open(fileUrl, "_blank", "noopener,noreferrer");
   } catch (error) {
     console.error("Error opening attachment:", error);
     alert("Could not open attachment.");
@@ -32,8 +41,7 @@ export const downloadAttachment = async (fileName) => {
     const response = await axios.get(`/ticketing/api/tickets/attachments/${fileName}`, {
             responseType: "blob",
     });
-    const contentType = response.headers["content-type"] || "application/octet-stream";
-    const fileBlob = new Blob([response.data], { type: contentType });
+    const fileBlob = new Blob([response.data], { type: "application/octet-stream" });
     const fileUrl = window.URL.createObjectURL(fileBlob);
 
     const cleanFileName = fileName.includes("_")

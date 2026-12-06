@@ -1,6 +1,6 @@
 # =============================================================================
-#  Shared helpers for the side-by-side test and the one-command switch.
-#  Dot-sourced by check-server.ps1, test-new.ps1, go-live.ps1, rollback.ps1.
+#  Shared helpers for the live-server scripts.
+#  Dot-sourced by check-server.ps1, update-live.ps1 and add-it-support.ps1.
 #  Nothing runs on its own here.
 # =============================================================================
 # "Continue": Windows PowerShell 5.1 turns any stderr text of nssm / psql / appcmd into a

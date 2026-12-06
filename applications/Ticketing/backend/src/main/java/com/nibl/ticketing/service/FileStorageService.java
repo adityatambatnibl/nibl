@@ -3,7 +3,9 @@ package com.nibl.ticketing.service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -13,11 +15,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class FileStorageService {
+
+    /** File types accepted as ticket attachments (no scripts, pages, programs or archives). */
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            "pdf", "png", "jpg", "jpeg", "gif", "bmp", "txt", "csv", "log",
+            "doc", "docx", "xls", "xlsx", "ppt", "pptx");
 
     private final Path fileStorageLocation;
 
@@ -35,9 +44,21 @@ public class FileStorageService {
             return null;
         }
 
-        // Clean original filename and prepend a UUID to prevent duplicate naming collisions
-        String originalFilename = StringUtils.cleanPath(Objects.requireNonNull(file.getOriginalFilename()));
-        String uniqueFilename = UUID.randomUUID() + "_" + originalFilename.replaceAll("\\s+", "_");
+        // Keep only the file's own name (no folders), a safe character set and a sane length.
+        String rawName = StringUtils.cleanPath(Objects.requireNonNull(file.getOriginalFilename()));
+        rawName = rawName.substring(Math.max(rawName.lastIndexOf('/'), rawName.lastIndexOf('\\')) + 1);
+        int dot = rawName.lastIndexOf('.');
+        String ext = dot < 0 ? "" : rawName.substring(dot + 1).toLowerCase(Locale.ROOT);
+        if (!ALLOWED_EXTENSIONS.contains(ext)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "This file type is not allowed. Use PDF, image, text, Word, Excel or PowerPoint files.");
+        }
+        String baseName = (dot < 0 ? rawName : rawName.substring(0, dot)).replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("\\.{2,}", ".");
+        if (baseName.length() > 80) baseName = baseName.substring(0, 80);
+        if (baseName.isBlank()) baseName = "file";
+        String originalFilename = baseName + "." + ext;
+        // A UUID in front prevents duplicate-name collisions
+        String uniqueFilename = UUID.randomUUID() + "_" + originalFilename;
 
         try {
             if (uniqueFilename.contains("..")) {

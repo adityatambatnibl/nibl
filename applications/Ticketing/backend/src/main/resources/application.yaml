@@ -39,6 +39,16 @@ server:
   port: ${APP_PORT:8003}
   address: 127.0.0.1
   forward-headers-strategy: framework
+  tomcat:
+    # Read (and discard) an oversized upload fully so the 413 "file too large" reply reaches the browser
+    # instead of the connection being cut (shown as a network error).
+    max-swallow-size: 40MB
+  error:
+    # Never put Java stack traces or internal messages in error replies (DevTools turns them on in dev).
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
 
 # NIBL portal single sign-on
 portal:

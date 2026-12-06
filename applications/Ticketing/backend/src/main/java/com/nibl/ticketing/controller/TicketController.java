@@ -11,12 +11,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.List;
 
 @RestController
@@ -76,6 +78,17 @@ public class TicketController {
             @RequestParam("priority") Priority priority,
             @RequestParam(value = "file", required = false) MultipartFile file
     ) {
+        title = clean(title);
+        description = clean(description);
+        if (title.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Title is required.");
+        }
+        if (title.length() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Title is too long (max 200 characters).");
+        }
+        if (description.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description is too long (max 2000 characters).");
+        }
         Ticket ticket = new Ticket();
         ticket.setTitle(title);
         ticket.setDescription(description);
@@ -85,35 +98,39 @@ public class TicketController {
         return ResponseEntity.ok(createdTicket);
     }
 
+    /** Trim, and drop control characters (a NUL byte makes PostgreSQL fail). Line breaks and tabs are kept. */
+    private static String clean(String value) {
+        return value == null ? "" : value.replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]", "").trim();
+    }
+
+    /** Only these types may open inside the browser; everything else is always downloaded. */
+    private static final java.util.Map<String, String> INLINE_TYPES = java.util.Map.of(
+            "pdf", "application/pdf",
+            "png", "image/png",
+            "jpg", "image/jpeg",
+            "jpeg", "image/jpeg");
+
     @GetMapping("/attachments/{fileName:.+}")
     public ResponseEntity<Resource> getAttachment(@PathVariable String fileName, HttpServletRequest request) {
         ticketService.checkAttachmentAccess(fileName);
         Resource resource = fileStorageService.loadFileAsResource(fileName);
 
-        String contentType = null;
-        try {
-            contentType = request.getServletContext().getMimeType(resource.getFile().getAbsolutePath());
-        } catch (IOException ignored) {}
+        String name = resource.getFilename() == null ? fileName : resource.getFilename();
+        int dot = name.lastIndexOf('.');
+        String ext = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        String inlineType = INLINE_TYPES.get(ext);
 
-        if (contentType == null) {
-            if (fileName.endsWith(".pdf")) {
-                contentType = "application/pdf";
-            } else if (fileName.endsWith(".png")) {
-                contentType = "image/png";
-            } else if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg")) {
-                contentType = "image/jpeg";
-            } else if (fileName.endsWith(".xlsx")) {
-                contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-            } else if (fileName.endsWith(".xls")) {
-                contentType = "application/vnd.ms-excel";
-            } else {
-                contentType = "application/octet-stream";
-            }
+        // Safe types (PDF / PNG / JPG) open in the browser; anything else (old .html uploads, etc.) is forced to
+        // download as plain bytes, so a stored page can never run in the portal's origin.
+        ResponseEntity.BodyBuilder reply = ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(inlineType != null ? inlineType : "application/octet-stream"))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.builder(inlineType != null ? "inline" : "attachment")
+                                .filename(name).build().toString())
+                .header("X-Content-Type-Options", "nosniff");
+        if (inlineType == null) {
+            reply.header("Content-Security-Policy", "default-src 'none'; sandbox");
         }
-
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(contentType))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
-                .body(resource);
+        return reply.body(resource);
     }
 }

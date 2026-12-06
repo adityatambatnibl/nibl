@@ -47,7 +47,7 @@ try {
     Assert-Admin
     $cfg = Load-Config
     $state = Load-State
-    if ($state.Phase -ne "live") { Stop-With "The new version is not live yet (state: '$($state.Phase)'). Use 2-TEST-NEW-VERSION and 3-GO-LIVE." }
+    if ($state.Phase -ne "live") { Stop-With "The new version is not live yet (state: '$($state.Phase)'). The server record scripts\switch\deploy-state.json must say Phase = live. Ask the developer." }
 
     Step "1/4  Backup (databases + uploaded files)"
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root "scripts\backup.ps1") -BackupDir $cfg.BackupDir
@@ -84,8 +84,8 @@ try {
                 Invoke-Git @("reset", "--hard", $prev) | Out-Null
                 Build-And-Restart $cfg
                 if (Smoke $cfg) { Say "Back on the version before. Send scripts\switch\logs\update-live-$stamp.log to the developer." Green }
-                else { Say "Went back, but checks still fail - run scripts\4-ROLLBACK.bat if the site is down." Red }
-            } catch { Say "Going back failed: $_  - run scripts\4-ROLLBACK.bat if the site is down." Red }
+                else { Say "Went back, but checks still fail - the site may be down - ask the developer (restore the backup in $($cfg.BackupDir))." Red }
+            } catch { Say "Going back failed: $_  - the site may be down - ask the developer (restore the backup in $($cfg.BackupDir))." Red }
         }
     } else { Say "Nothing was changed." Yellow }
     Stop-Transcript | Out-Null; exit 1

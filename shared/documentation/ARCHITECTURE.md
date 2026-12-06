@@ -123,7 +123,7 @@ The applications also call the portal back through `POST /portal-api/internal/us
 | `applications/NPD/data` | order and APQP attachments | `STORAGE_DIR=../data` |
 | `applications/AI-Drawing-Control/data` | drawing PDFs (`drawings/...`) | `STORAGE_DIR=../data` |
 
-  The databases store paths relative to these folders, so a folder can be moved by changing one setting. `scripts/MOVE-DATA.bat` copies files from the old locations once (it never deletes them). Back up each `data` folder with its database.
+  The databases store paths relative to these folders, so a folder can be moved by changing one setting. Copy the old upload folders once by hand when moving a live system (copy, never move). Back up each `data` folder with its database.
 
 ## 8. Frontend structure (portal)
 

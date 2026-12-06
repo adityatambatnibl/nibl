@@ -173,13 +173,13 @@ if ($RewriteConfig -or -not (Test-Path $ConfigFile)) {
     $svcList = $(if ($old) { ($old | ForEach-Object { '"' + $_ + '"' }) -join ", " } else { '"FILL-ME"' })
     $pgPort = $(if ($pg) { $pg.Port } else { 5432 })
     @"
-# Settings for 2-TEST-NEW-VERSION / 3-GO-LIVE / 4-ROLLBACK.
+# Settings for 5-UPDATE-LIVE / ADD-IT-SUPPORT.
 # Written by 1-CHECK-SERVER on $(Get-Date -Format "yyyy-MM-dd HH:mm") from what it found. CHECK EVERY LINE.
 # No passwords here - the scripts ask for the postgres password when they need it.
 `$Cfg = @{
     PublicUrl      = "$publicUrl"        # what users open today (https://nibl if the site has a certificate)
     IisSite        = "$iisSite"          # the live IIS site
-    OldServices    = @($svcList)         # old services on ports 8000 / 8001 - stopped at go-live, started by rollback
+    OldServices    = @($svcList)         # the old services on ports 8000 / 8001 (kept, set to Manual, not used any more)
     OldOipmDir     = "$oldOipmDir"       # old OIPM backend folder (its .env + Gmail files are reused)
     OldNpdDir      = "$oldNpdDir"        # old NPD backend folder (its .env is reused)
     OldOipmDataDir = "$oldOipmData"      # old OIPM images (only read)

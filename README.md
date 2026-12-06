@@ -73,7 +73,7 @@ Internal Workspace/                 (= NIBL-APPLICATION-PORTAL)
 │   ├── database/                          seed backups for a fresh install
 │   ├── documentation/                     ARCHITECTURE.md, RESTRUCTURE-REPORT.md
 │   └── deployment/                        DEPLOY.md (server steps)
-├── scripts/   SETUP.bat  START-DEV.bat  BUILD-ALL.bat  MOVE-DATA.bat  install-services.ps1
+├── scripts/   SETUP.bat  START-DEV.bat  BUILD-ALL.bat  install-services.ps1
 │              split_databases.py  configure_env.py  maintenance/
 ├── README.md
 └── .gitignore
@@ -138,7 +138,7 @@ IT Support was built separately (Spring Boot + React) and joined the portal with
 * **Approval**: a person who registers in the portal is created in IT Support as *pending USER*. The IT Support admin approves them in **Users & Approvals** and picks the role: *User*, *IT Engineer* (receives tickets in turn) or *Admin*. The e-mails in `TICKETING_ADMIN_EMAILS` (backend `.env`) are admin from the first click, so somebody can approve the others.
 * **Needs** JDK 21+ on the PC / server. `scripts\BUILD-ALL.bat` builds `backend\target\ticketing.jar`; the NSSM service `NIBL-Ticketing-API` runs it.
 * **IIS**: add the application `/ticketing` → `applications\Ticketing\frontend\dist` and install the IIS feature *WebSocket Protocol* (live ticket updates).
-* The `scripts\switch` side-by-side / go-live scripts do not include IT Support yet; deploy it with BUILD-ALL + install-services.
+* On the live server IT Support is added once with `scripts\ADD-IT-SUPPORT.bat`; after that `scripts\5-UPDATE-LIVE.bat` updates it with the other apps (see `shared\deployment\DEPLOY.md`).
 
 ## 11. How project cards work
 

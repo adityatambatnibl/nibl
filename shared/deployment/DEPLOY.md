@@ -29,13 +29,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -PgPassword "<current
 * `-OldOipmDir` / `-OldNpdDir`: the folders the old apps run from today. Their `.env` (mail settings, keys) and OIPM's Gmail files are reused, so e-mail keeps working.
 * Do this **after stopping the old OIPM and NPD services** (step 7.2) on the real day, so nothing typed after the copy is lost. For a rehearsal you can run it any time - `oipm` and `apqp` are only read, never changed.
 
-It creates the databases `nibl_portal`, `nibl_oipm`, `nibl_npd` and `nibl_drawing`, **copies** the data into them (the source database is not changed), writes the four `.env` files and installs the Python packages. Then copy the existing files once:
-
-```
-scripts\MOVE-DATA.bat
-```
-
-Files now live in `applications\<app>\data`. The old folders are not deleted.
+It creates the databases `nibl_portal`, `nibl_oipm`, `nibl_npd` and `nibl_drawing`, **copies** the data into them (the source database is not changed), writes the four `.env` files and installs the Python packages. Then copy the old upload folders once by hand into `applications\<app>\data` (OIPM images, NPD attachments). Copy, do not move: the old folders stay as they are.
 
 ## 3. Production settings
 
