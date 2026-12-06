@@ -22,13 +22,14 @@ function Invoke-Git([string[]]$a) {
 function Build-And-Restart([hashtable]$cfg) {
     Say "   Python packages"
     foreach ($a in $Apps) {
+        if ($a.Java) { continue }                     # IT Support: Java, built in Build-Frontends
         $be = Join-Path $Root "$($a.Dir)\backend"
         & (Join-Path $be "venv\Scripts\python.exe") -m pip install -q -r (Join-Path $be "requirements.txt") 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { Stop-With "pip install failed in $($a.Dir)\backend" }
     }
-    Say "   building the four screens"
+    Say "   building the screens ($($Apps.Count) applications)"
     Build-Frontends
-    Say "   restarting the four services"
+    Say "   restarting the services"
     Restart-NewServices $cfg
     foreach ($a in $Apps) {
         if (-not (Wait-Service $cfg $a $a.LivePort 90)) { Show-LogTail $a; Stop-With "$($a.Service) did not start on port $($a.LivePort)" }

@@ -1,0 +1,61 @@
+# IT Support (Ticketing) backend - an independent NIBL application.
+# Every value comes from backend\.env (copy .env.example). Never put a password in this file.
+# OS environment variables win over .env (START-DEV.bat uses that for its e-mail safe mode).
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  application:
+    name: nibl-ticketing
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:nibl_ticketing}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+  jackson:
+    time-zone: Asia/Kolkata
+  mail:
+    host: ${SMTP_HOST:smtp.gmail.com}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 15MB
+
+server:
+  port: ${APP_PORT:8003}
+  address: 127.0.0.1
+  forward-headers-strategy: framework
+
+# NIBL portal single sign-on
+portal:
+  # MUST be the same value as the portal's JWT_SECRET_KEY
+  jwt-secret: ${PORTAL_JWT_SECRET:}
+  # Server-to-server key the portal sends (X-Portal-Key)
+  service-key: ${PORTAL_SERVICE_KEY:}
+  # Comma-separated e-mails that become IT Support ADMIN (approved) when they first open the card
+  admin-emails: ${TICKETING_ADMIN_EMAILS:}
+  cors-origins: ${CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+
+app:
+  # Attachments: <STORAGE_DIR>/tickets  (default: applications/Ticketing/data/tickets)
+  upload-dir: ${STORAGE_DIR:../data}/tickets
+  email-enabled: ${EMAIL_ENABLED:true}
+  base-url: ${APP_BASE_URL:http://nibl/ticketing}
+
+logging:
+  level:
+    root: INFO

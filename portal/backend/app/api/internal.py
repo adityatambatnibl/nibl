@@ -20,3 +20,16 @@ def set_password(user_id: str, data: InternalPasswordIn, db: Session = Depends(g
     """OIPM admin 'change password' keeps working: the new password becomes the sign-in password."""
     auth_service.set_password(db, user_service.get(db, user_id), data.new_password)
     return {"message": "Password updated."}
+
+
+@router.get("/roles/{user_id}", dependencies=[Depends(_key)])
+def roles(user_id: str, project: str, db: Session = Depends(get_db)):
+    """An application with central permissions (e.g. DER) asks: which roles does this person have here?"""
+    from app.services import admin_hub_service
+    return admin_hub_service.internal_roles(db, user_id, project)
+
+
+@router.get("/projects/{project_id}/members", dependencies=[Depends(_key)])
+def members(project_id: str, role: str | None = None, db: Session = Depends(get_db)):
+    from app.services import admin_hub_service
+    return admin_hub_service.internal_members(db, project_id, role)

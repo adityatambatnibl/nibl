@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, internal, projects, users
+from app.api import admin_hub, auth, internal, projects, users
 from app.core.config import is_production, settings
 from app.db.database import SessionLocal, engine
 from app.db.models import Base, import_all_models
@@ -58,6 +58,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.CORS_ORIGINS, allow_cr
 api = APIRouter(prefix=PREFIX)
 api.include_router(auth.router)
 api.include_router(projects.router)
+api.include_router(admin_hub.router)
 api.include_router(users.router)
 api.include_router(internal.router)
 app.include_router(api)

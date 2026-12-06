@@ -7,4 +7,4 @@ class Base(DeclarativeBase):
 
 
 def import_all_models() -> None:
-    from app.models import project, user  # noqa: F401
+    from app.models import project, project_role, user  # noqa: F401

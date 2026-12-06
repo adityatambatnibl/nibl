@@ -64,3 +64,9 @@
 @media (prefers-reduced-motion: reduce) { .pam-backdrop, .pam-card { animation: none; } }
 .pam-button:focus { outline: none; }
 .pam-button:focus-visible { outline: 3px solid rgba(181, 31, 24, 0.3); outline-offset: 2px; }
+
+/* "Request access" (applications whose access is given in the Admin hub) */
+.pam-button + .pam-button { margin-left: 10px; }
+.pam-button-light { background: #fff; color: var(--nibl-red, #b51f18); border: 1px solid #e8d8d6; }
+.pam-button-light:hover { background: #fff7f6; }
+.pam-button:disabled { opacity: 0.6; cursor: default; }

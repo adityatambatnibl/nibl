@@ -12,4 +12,6 @@ class ProjectCard(BaseModel):
     launch: dict
     access: str
     can_open: bool
+    can_request: bool = False
+    access_mode: str | None = None
     message: str | None = None

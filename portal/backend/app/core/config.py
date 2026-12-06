@@ -73,6 +73,10 @@ class Settings:
     SMTP_USE_TLS = _bool("SMTP_USE_TLS", "true")
     SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "").strip()
 
+    # Admin hub (button next to Profile): these e-mails are super admins from the start
+    # (they can then give admin rights for each project on screen).
+    HUB_SUPERADMINS = tuple(e.strip().lower() for e in os.getenv("HUB_SUPERADMINS", "yash.davkhar@nibl.in").split(",") if e.strip())
+
     CORS_ORIGINS = [o.strip() for o in os.getenv(
         "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 

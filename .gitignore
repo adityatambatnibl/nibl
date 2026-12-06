@@ -56,3 +56,6 @@ scripts/switch/server-check.txt
 scripts/switch/projects.test.json
 scripts/switch/logs/
 shared/database/*.sql
+
+# ---- private PostgreSQL made by scripts\RUN-ON-THIS-PC.bat on a PC without PostgreSQL ----
+.local-pgsql/

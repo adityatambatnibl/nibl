@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import cookie_secure, settings
+from app.core.rate_limit import forgot_requests, login_failures, minutes
 from app.core.security import (REFRESH_COOKIE, create_access_token, create_refresh_token, decode,
                                get_current_user, _uuid)
 from app.db.database import get_db
@@ -38,7 +39,19 @@ async def register(data: RegisterRequest, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, response: Response, db: Session = Depends(get_db)):
-    return _token_response(response, auth_service.login(db, data.email, data.password))
+    wait = login_failures.blocked_for(data.email)
+    if wait:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            f"Too many wrong passwords. Try again in {minutes(wait)} minute(s) "
+                            "or use Forgot password.")
+    try:
+        user = auth_service.login(db, data.email, data.password)
+    except HTTPException as e:
+        if e.status_code == status.HTTP_401_UNAUTHORIZED:
+            login_failures.hit(data.email)
+        raise
+    login_failures.reset(data.email)
+    return _token_response(response, user)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -64,6 +77,11 @@ def me(user: PortalUser = Depends(get_current_user)):
 
 @router.post("/forgot-password")
 def forgot_password(data: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    wait = forgot_requests.blocked_for(data.email)
+    if wait:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            f"A new password was already requested several times. Try again in {minutes(wait)} minute(s).")
+    forgot_requests.hit(data.email)
     return auth_service.forgot_password(db, data.email, data.employee_code)
 
 

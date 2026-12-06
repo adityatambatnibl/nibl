@@ -120,3 +120,13 @@ def provision(payload: PortalUser, db: Session = Depends(get_db), x_portal_key: 
 def access(user_id: UUID, db: Session = Depends(get_db), x_portal_key: str | None = Header(default=None)):
     _check_key(x_portal_key)
     return {"access": _access(db.query(User).filter(User.id == user_id).first())}
+
+
+@router.get("/role/{user_id}")
+def role(user_id: UUID, db: Session = Depends(get_db), x_portal_key: str | None = Header(default=None)):
+    """Read-only, for the portal Admin hub: is this person an (approved, active) OIPM admin?
+    Nothing in OIPM changes - the hub only shows a link to OIPM's own admin dashboard."""
+    _check_key(x_portal_key)
+    u = db.query(User).filter(User.id == user_id).first()
+    is_admin = bool(u and _access(u) == "approved" and getattr(u.role, "value", u.role) == UserRole.ADMIN.value)
+    return {"is_admin": is_admin}

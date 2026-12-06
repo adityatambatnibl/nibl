@@ -113,8 +113,8 @@ class FolderRename(BaseModel):
 
 
 @router.get("/folders")
-async def folders(_: User = Depends(dc_user)):
-    return await svc.list_folders()
+async def folders(user: User = Depends(dc_user)):
+    return await svc.list_folders(user)
 
 
 @router.post("/folders", status_code=201)
@@ -244,6 +244,16 @@ async def revision_file(revision_id: str, request: Request, download: bool = Fal
             "Access-Control-Expose-Headers": "Content-Disposition",
         },
     )
+
+
+class SyncIn(BaseModel):
+    confirm: bool = False
+
+
+@router.post("/sync")
+async def sync_library(data: SyncIn, user: User = Depends(dc_admin)):
+    """Admin "Sync" button: make the app match the drawings folder (new, moved and deleted PDFs, folders)."""
+    return await folder_sync_service.full_sync(user, data.confirm)
 
 
 # ── drawings ────────────────────────────────────────────────────────────────

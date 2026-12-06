@@ -37,6 +37,7 @@ MESSAGES = {
     "missing": "Your {name} account is being set up. Please try again in a minute.",
     "unavailable": "{name} is not reachable right now. Please try again later.",
     "coming_soon": "{name} is not available yet.",
+    "request": "You do not have access to {name} yet. Press Request access and the {name} administrator will be informed.",
 }
 
 
@@ -171,7 +172,12 @@ async def _access(client: httpx.AsyncClient, p: dict, user_id: str) -> str:
 async def cards_for(db: Session, user: PortalUser) -> list[dict]:
     projects = [p for p in registry() if p.get("status", "active") != "hidden"]
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        access = await asyncio.gather(*[_access(client, p, str(user.id)) for p in projects])
+        access = list(await asyncio.gather(*[_access(client, p, str(user.id)) for p in projects]))
+    # applications whose permissions are kept in the Admin hub ("access_mode": "portal_roles", e.g. DER)
+    from app.services import admin_hub_service
+    for i, p in enumerate(projects):
+        if p.get("access_mode") == "portal_roles" and p.get("status", "active") == "active":
+            access[i] = admin_hub_service.access(db, user.id, p["id"])
     out = []
     missing = []
     for p, a in zip(projects, access):
@@ -188,6 +194,8 @@ async def cards_for(db: Session, user: PortalUser) -> list[dict]:
             "launch": p["launch"],
             "access": a,
             "can_open": a == "approved",
+            "can_request": a == "request",
+            "access_mode": p.get("access_mode"),
             "message": (MESSAGES.get(a) or "").format(name=p["name"]) or None,
         })
     for pid in missing:   # not created there yet (e.g. app was down at sign-up) - try now
@@ -201,5 +209,16 @@ async def cards_for(db: Session, user: PortalUser) -> list[dict]:
 async def access_for_admin(user_id: str) -> dict:
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         projects = registry()
-        res = await asyncio.gather(*[_access(client, p, user_id) for p in projects])
+        res = list(await asyncio.gather(*[_access(client, p, user_id) for p in projects]))
+    if any(p.get("access_mode") == "portal_roles" for p in projects):
+        import uuid
+        from app.db.database import SessionLocal
+        from app.services import admin_hub_service
+        with SessionLocal() as db:
+            for i, p in enumerate(projects):
+                if p.get("access_mode") == "portal_roles" and p.get("status", "active") == "active":
+                    try:
+                        res[i] = admin_hub_service.access(db, uuid.UUID(str(user_id)), p["id"])
+                    except ValueError:
+                        res[i] = "missing"
     return {p["id"]: a for p, a in zip(projects, res)}

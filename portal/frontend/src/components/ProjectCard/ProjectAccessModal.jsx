@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import "./ProjectAccessModal.css";
 
 /**
@@ -6,7 +6,14 @@ import "./ProjectAccessModal.css";
  * (not approved yet, rejected, inactive, or the project is unreachable).
  * Works for any project - pass its name and the message to show.
  */
-export default function ProjectAccessModal({ project, message, tone = "pending", onClose }) {
+export default function ProjectAccessModal({ project, message, tone = "pending", onClose, onRequest }) {
+    // onRequest: only for applications whose access is given in the Admin hub (e.g. DER)
+    const [state, setState] = useState({ busy: false, done: "", error: "" });
+    async function ask() {
+        setState({ busy: true, done: "", error: "" });
+        try { const r = await onRequest(); setState({ busy: false, done: r?.message || "Request sent.", error: "" }); }
+        catch (e) { setState({ busy: false, done: "", error: e.message || "Could not send the request." }); }
+    }
     useEffect(() => {
         const onKey = (e) => e.key === "Escape" && onClose();
         window.addEventListener("keydown", onKey);
@@ -35,14 +42,22 @@ export default function ProjectAccessModal({ project, message, tone = "pending",
 
                 <p className="pam-message">{message}</p>
 
-                {tone === "pending" && (
+                {onRequest && !state.done && (
+                    <button type="button" className="pam-button" onClick={ask} disabled={state.busy}>
+                        {state.busy ? "Sending..." : "Request access"}
+                    </button>
+                )}
+                {state.done && <p className="pam-hint" style={{ color: "#2a6e3a", fontWeight: 600 }}>{state.done}</p>}
+                {state.error && <p className="pam-hint" style={{ color: "#c52c2c" }}>{state.error}</p>}
+
+                {tone === "pending" && !onRequest && (
                     <p className="pam-hint">
                         You can open {project} as soon as an administrator approves your access.
                     </p>
                 )}
 
-                <button type="button" className="pam-button" onClick={onClose} autoFocus>
-                    OK
+                <button type="button" className={onRequest && !state.done ? "pam-button pam-button-light" : "pam-button"} onClick={onClose} autoFocus>
+                    {onRequest && !state.done ? "Close" : "OK"}
                 </button>
             </div>
         </div>
