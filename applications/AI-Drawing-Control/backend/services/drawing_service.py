@@ -842,7 +842,13 @@ def _name_from_file(filename: str) -> str:
     return name[:MAX_NAME]
 
 
-FIRST_REV = "A"
+FIRST_REV = "0"          # the first issue has no revision letter; the first Revise makes Rev A (decided 6 Dec 2026)
+
+
+def rev_text(label: str | None) -> str:
+    """How a revision is written for people: "Original" for the first issue, otherwise "Rev A", "Rev B" ..."""
+    lab = (label or "").strip()
+    return "Original" if lab in ("", FIRST_REV) else f"Rev {lab}"
 
 
 def rev_letters(n: int) -> str:
@@ -964,13 +970,22 @@ async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids:
     return d
 
 
-async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: list[str] | None = None) -> Drawing:
+async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: list[str] | None = None,
+                 confirm_name: bool = False) -> Drawing:
     """New revision: PDF only; the label counts on. Released at once; mail to the selected people."""
     d = (await db().execute(select(Drawing).where(Drawing.id == repo.as_uuid(drawing_id)).with_for_update())).scalar_one_or_none()
     if not d:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Drawing not found.")
     _not_deleted(d)
     content, filename = await _read_pdf(file)
+    # The drawing's name is its file name: a PDF with another name is most likely the wrong file.
+    file_name = _name_from_file(filename)
+    if file_name.lower() != d.drawing_no.lower() and not confirm_name:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f'The file "{filename}" does not match drawing "{d.drawing_no}". '
+            "Check that you picked the right PDF. If it really is the new revision, tick the confirmation and upload again.",
+        )
     reviewers = await _recipients(reviewer_ids)
 
     _seq, rev_label = await next_rev_unique(d)

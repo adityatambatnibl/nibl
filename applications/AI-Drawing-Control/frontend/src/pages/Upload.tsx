@@ -6,7 +6,7 @@ import { dc, type DcUser, type DrawingRow, type Folder } from "../api";
 import { AdminOnly, useDc } from "../DrawingLayout";
 import ReviseModal from "../ReviseModal";
 import MailPreviewModal from "../MailPreviewModal";
-import { btn, btnPrimary, btnPrimarySm, card, ErrorLine, FolderSelect, input, PageHead, Pill, ReviewerPicker, td, th, useDebounced } from "../ui";
+import { btn, btnPrimary, btnPrimarySm, card, ErrorLine, FolderSelect, input, PageHead, Pill, revCell, ReviewerPicker, td, th, useDebounced } from "../ui";
 
 function UploadInner() {
   const nav = useNavigate();
@@ -70,7 +70,7 @@ function UploadInner() {
           </div>
           <div className="rounded-lg border border-line bg-page px-3 py-2 text-[13px] text-ink-700">
             Drawing name: <b className="font-mono">{name || "— taken from the PDF file name —"}</b>
-            <span className="text-ink-400"> · Revision A · released at once</span>
+            <span className="text-ink-400"> · Original (no revision) · released at once</span>
           </div>
           <div>
             <p className="mb-1 text-[12px] font-semibold text-ink-700">Mail for confirmation to <b>{ids.length}</b> person{ids.length === 1 ? "" : "s"}</p>
@@ -98,7 +98,7 @@ function UploadInner() {
             <tbody className="divide-y divide-divider">
               {found.map((d) => (
                 <tr key={d.id} className="hover:bg-hover">
-                  <td className={`${td} font-mono font-semibold text-ink-900`}>{d.drawing_no}</td><td className={`${td} font-mono`}>{d.rev_label}</td><td className={td}><Pill s={d.status} /></td>
+                  <td className={`${td} font-mono font-semibold text-ink-900`}>{d.drawing_no}</td><td className={`${td} font-mono`}>{revCell(d.rev_label)}</td><td className={td}><Pill s={d.status} /></td>
                   <td className={`${td} text-right`}><button className={btnPrimarySm} onClick={() => setRevise(d.id)}>Revise</button></td>
                 </tr>
               ))}

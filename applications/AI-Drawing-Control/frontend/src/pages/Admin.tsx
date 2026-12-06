@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { apiError } from "../apiClient";
 import { dc, type AccessRow, type AuditRow, type DcUser, type Page, type RecordRow } from "../api";
 import { AdminOnly } from "../DrawingLayout";
-import { card, Empty, ErrorLine, field, fmtDate, input, Pager, PageHead, Pill, td, th, useDebounced } from "../ui";
+import { card, Empty, ErrorLine, field, fmtDate, input, Pager, PageHead, Pill, revCell, td, th, useDebounced } from "../ui";
 import { DateInput } from "../components/DateInput";
 
 function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
@@ -93,7 +93,7 @@ function RecordsTable({ rows, locked }: { rows: RecordRow[]; locked?: boolean })
           {rows.map((r) => (
             <tr key={r.id} className="align-top">
               <td className={td}><Link to={`/view/${r.drawing_id}`} className="font-mono font-semibold text-ink-900 hover:text-brand-600">{r.drawing_no}</Link><div className="text-[11px] text-ink-400">{r.folder_path}</div></td>
-              <td className={`${td} font-mono`}>{r.rev_label}</td>
+              <td className={`${td} font-mono`}>{revCell(r.rev_label)}</td>
               <td className={`${td} text-ink-500`}>{r.change_note}</td>
               <td className={`${td} whitespace-nowrap`}>{fmtDate(r.uploaded_at, true)}<div className="text-[11px] text-ink-400">{r.uploaded_by_name}</div></td>
               <td className={td}>{locked ? <>{fmtDate(r.locked_at, true)}<div className="text-[11px] text-ink-400">by {r.locked_by_name} · was <Pill s={r.review_status} /></div></> : <><Pill s={r.review_status} />{r.decided_at && <div className="mt-1 text-[11px] text-ink-400">{fmtDate(r.decided_at, true)}</div>}</>}</td>
@@ -162,7 +162,7 @@ function DownloadsInner() {
               {data?.items.map((r) => (
                 <tr key={r.id}><td className={`${td} whitespace-nowrap`}>{fmtDate(r.at, true)}</td><td className={td}>{r.user_name}</td>
                   <td className={td}><Link to={`/view/${r.drawing_id}`} className="font-mono font-semibold text-ink-900 hover:text-brand-600">{r.drawing_no}</Link></td>
-                  <td className={`${td} font-mono`}>{r.rev_label}</td><td className={td}>{r.action === "download" ? <b className="text-brand-700">Download</b> : "Viewed"}</td><td className={`${td} text-ink-400`}>{r.ip ?? "—"}</td></tr>
+                  <td className={`${td} font-mono`}>{revCell(r.rev_label)}</td><td className={td}>{r.action === "download" ? <b className="text-brand-700">Download</b> : "Viewed"}</td><td className={`${td} text-ink-400`}>{r.ip ?? "—"}</td></tr>
               ))}
             </tbody>
           </table>

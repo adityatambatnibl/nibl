@@ -15,7 +15,7 @@ shows the current revision of every drawing.
 Rules (business owner, 12 Oct 2026):
   * drawing name = file name without ".pdf"; sub-folders = Product Tree
     (a PDF put directly in drawings/ is moved into drawings/Unsorted/)
-  * new name                   -> new drawing, revision A, APPROVED (no confirm / deny, no mail)
+  * new name                   -> new drawing, Original (no revision letter), APPROVED (no confirm / deny, no mail)
   * existing drawing, the file
     in its folder was replaced -> new revision, APPROVED; the previous one is LOCKED
   * content already known      -> nothing (e.g. the copy the app itself wrote)
@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -62,6 +63,9 @@ _last_run = 0.0
 _verified: dict[str, tuple[int, int]] = {}    # path -> (mtime_ns, size) already checked
 _reported: dict[str, tuple[int, int]] = {}    # path -> (mtime_ns, size) already logged as skipped
 _backfilled = False
+_cache_loaded = False
+_cache_saved: tuple[int, int] = (0, 0)       # sizes of _verified / _reported when last written
+CACHE_NAME = ".library-scan-cache.json"     # in the data folder (outside drawings/): survives restarts
 _purged = [0]                                  # deleted drawings erased by the last Sync
 _emptied: set = set()                         # folders that lost drawings to a move in this run
 
@@ -73,6 +77,42 @@ def library_dir() -> Path | None:
     root = storage_service._root() / LIBRARY
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+def _cache_file() -> Path:
+    return storage_service._root() / CACHE_NAME
+
+
+def _load_cache() -> None:
+    """Files already checked before a restart are not read again (same size + modified time = same file)."""
+    global _cache_loaded, _cache_saved
+    _cache_loaded = True
+    try:
+        raw = json.loads(_cache_file().read_text(encoding="utf-8"))
+        for name, target in (("verified", _verified), ("reported", _reported)):
+            for k, v in (raw.get(name) or {}).items():
+                if isinstance(v, list) and len(v) == 2:
+                    target.setdefault(k, (int(v[0]), int(v[1])))
+    except FileNotFoundError:
+        pass
+    except Exception as e:  # noqa: BLE001 - a damaged cache only means files are checked again
+        log.warning("drawing library: scan cache ignored (%s)", e)
+    _cache_saved = (len(_verified), len(_reported))
+
+
+def _save_cache() -> None:
+    global _cache_saved
+    state = (len(_verified), len(_reported))
+    if state == _cache_saved:
+        return
+    try:
+        f = _cache_file()
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps({"verified": _verified, "reported": _reported}), encoding="utf-8")
+        os.replace(tmp, f)
+        _cache_saved = state
+    except Exception as e:  # noqa: BLE001
+        log.warning("drawing library: could not save the scan cache (%s)", e)
 
 
 def _norm(s: str) -> str:
@@ -404,6 +444,8 @@ async def sync(force: bool = False) -> dict:
         return result
     async with _lock:
         _last_run = time.monotonic()
+        if not _cache_loaded:
+            await asyncio.to_thread(_load_cache)
         try:
             n_drop, drop_skipped = await asyncio.to_thread(_adopt_root_drops)
             if n_drop:
@@ -482,6 +524,7 @@ async def sync(force: bool = False) -> dict:
                     log.info("drawing library: %s missing copies written", n)
         except Exception as e:  # noqa: BLE001
             log.warning("drawing library: copy check failed - %s: %s", type(e).__name__, e)
+        await asyncio.to_thread(_save_cache)
         if result["new"] or result["revised"] or result["relocated"] or result["folders"]:
             log.info("drawing library: %s new, %s revised, %s moved, %s folders added",
                      result["new"], result["revised"], result["relocated"], result["folders"])

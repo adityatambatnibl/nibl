@@ -5,6 +5,13 @@ import type { DcUser, DStatus, Folder } from "./api";
 export const nf = (n: number) => n.toLocaleString("en-IN");
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// The first issue of a drawing has no revision letter (stored as "0"); the first Revise makes Rev A.
+export const isOriginal = (label?: string | null) => !label || label === "0";
+/** "Original" or "Rev A" - for sentences, titles and drop-downs. */
+export const revText = (label?: string | null) => (isOriginal(label) ? "Original" : `Rev ${label}`);
+/** Short form for the "Rev" column of tables: "—" or "A". */
+export const revCell = (label?: string | null) => (isOriginal(label) ? "—" : label);
+
 export function fmtDate(v?: string | null, time = false) {
   if (!v) return "—";
   const d = new Date(v);

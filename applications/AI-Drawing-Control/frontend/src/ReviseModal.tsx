@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Modal, ModalError } from "./components/Modal";
 import { apiError } from "./apiClient";
 import { dc, type DcUser, type Detail } from "./api";
-import { btn, btnPrimary, input, Pill, ReviewerPicker } from "./ui";
+import { btn, btnPrimary, input, Pill, revText, ReviewerPicker } from "./ui";
 import MailPreviewModal from "./MailPreviewModal";
 
 // Same rule as the server: A, B ... Z, AA, AB; an old numeric label n continues as letter n+1.
@@ -28,6 +28,7 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [nameOk, setNameOk] = useState(false);
 
   useEffect(() => {
     Promise.all([dc.detail(drawingId), dc.users(), dc.emailList()])
@@ -39,14 +40,19 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
   }, [drawingId]);
 
   const denies = det?.shown?.reviews?.filter((r) => r.decision === "denied") ?? [];
+  // Same rule as the server: the drawing's name is the PDF file name (without .pdf).
+  const fileBase = file ? file.name.replace(/^.*[\\/]/, "").replace(/\.pdf$/i, "").replace(/\s+/g, " ").trim() : "";
+  const nameDiffers = !!(file && det && fileBase.toLowerCase() !== det.drawing.drawing_no.toLowerCase());
 
   async function send() {
     setErr("");
     if (!file) return setErr("Choose the revised PDF.");
     if (!file.name.toLowerCase().endsWith(".pdf")) return setErr("Only controlled PDF copies can be uploaded.");
     if (!ids.length) return setErr("Choose at least one person to confirm the drawing.");
+    if (nameDiffers && !nameOk) return setErr(`The file name does not match ${det?.drawing.drawing_no}. Tick the confirmation if this really is its new revision.`);
     const f = new FormData();
     f.append("file", file); f.append("reviewer_ids", ids.join(","));
+    if (nameDiffers && nameOk) f.append("confirm_name", "true");
     setBusy(true);
     try { await dc.revise(drawingId, f); onDone(); }
     catch (e) { setErr(apiError(e, "Upload failed.")); }
@@ -54,7 +60,7 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
   }
 
   return (
-    <Modal title={det ? `Revise ${det.drawing.drawing_no}` : "Revise drawing"} subtitle={det ? `Rev ${det.drawing.rev_label} → Rev ${rev || "?"}` : undefined} onClose={preview ? () => {} : onClose} width="max-w-2xl">
+    <Modal title={det ? `Revise ${det.drawing.drawing_no}` : "Revise drawing"} subtitle={det ? `${revText(det.drawing.rev_label)} → Rev ${rev || "?"}` : undefined} onClose={preview ? () => {} : onClose} width="max-w-2xl">
       {det && (
         <div className="mt-4 space-y-4">
           <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-700">
@@ -66,14 +72,23 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
             </div>
           )}
           <label className="block text-[12px] font-semibold text-ink-700">Revised PDF (controlled copy)
-            <input type="file" accept=".pdf,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`${input} mt-1`} />
+            <input type="file" accept=".pdf,application/pdf" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setNameOk(false); }} className={`${input} mt-1`} />
           </label>
+          {nameDiffers && (
+            <div className="rounded-lg border border-danger/25 bg-danger-bg px-3 py-2 text-[13px] text-danger">
+              <div><b>Check the file:</b> "{file?.name}" does not match drawing <b>{det?.drawing.drawing_no}</b>. Picking the wrong PDF would replace this drawing for everyone.</div>
+              <label className="mt-2 flex items-center gap-2 font-semibold">
+                <input type="checkbox" checked={nameOk} onChange={(e) => setNameOk(e.target.checked)} />
+                Yes, this file is the new revision of {det?.drawing.drawing_no}
+              </label>
+            </div>
+          )}
           <div>
             <p className="mb-1 text-[12px] font-semibold text-ink-700">Mail for confirmation to <b>{ids.length}</b> person{ids.length === 1 ? "" : "s"}</p>
             <ReviewerPicker all={users} selected={ids} onChange={setIds} />
           </div>
           <div className="rounded-lg border border-alert/25 bg-alert-bg px-3 py-2 text-[12px] text-alert">
-            Rev {det.drawing.rev_label} will be <b>locked</b> — kept, visible to the drawing admin only. Users see only the new revision.
+            {revText(det.drawing.rev_label)} will be <b>locked</b> — kept, visible to the drawing admin only. Users see only the new revision.
           </div>
         </div>
       )}

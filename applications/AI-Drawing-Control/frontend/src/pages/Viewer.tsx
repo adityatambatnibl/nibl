@@ -5,7 +5,7 @@ import { apiError } from "../apiClient";
 import { dc, type Detail } from "../api";
 import { useDc } from "../DrawingLayout";
 import ReviseModal from "../ReviseModal";
-import { btn, btnDanger, btnPrimary, card, ErrorLine, field, fmtDate, input, Pill } from "../ui";
+import { btn, btnDanger, btnPrimary, card, ErrorLine, field, fmtDate, input, isOriginal, Pill, revText } from "../ui";
 
 /* The drawing on screen, with a small expand button in its top-right corner (full screen; Esc to leave). */
 function PdfPane({ url, title }: { url: string; title: string }) {
@@ -102,7 +102,7 @@ export default function Viewer() {
     const r = await dc.file(det.shown.id, true);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(r.data as Blob);
-    a.download = det.shown.original_filename || `${det.drawing.drawing_no}_Rev_${det.shown.rev_label}.pdf`;
+    a.download = det.shown.original_filename || (isOriginal(det.shown.rev_label) ? `${det.drawing.drawing_no}.pdf` : `${det.drawing.drawing_no}_Rev_${det.shown.rev_label}.pdf`);
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -156,7 +156,7 @@ export default function Viewer() {
         <h1 className="font-mono text-[22px] font-bold text-ink-900">{det.drawing.drawing_no}</h1>
         {s && <Pill s={s.status} />}
         <select value={s?.id ?? ""} onChange={(e) => setRev(e.target.value)} className={`${field} py-1.5`} aria-label="Revision">
-          {det.revisions.map((r) => <option key={r.id} value={r.id}>Rev {r.rev_label}{r.locked ? " (locked)" : ""}</option>)}
+          {det.revisions.map((r) => <option key={r.id} value={r.id}>{revText(r.rev_label)}{r.locked ? " (locked)" : ""}</option>)}
         </select>
         {!det.is_admin && det.hidden_locked > 0 && <span className="text-[11px] text-ink-400">· earlier revisions are admin only</span>}
         <span className="ml-auto flex gap-2">
@@ -189,11 +189,11 @@ export default function Viewer() {
           {denies.map((r) => <div key={r.user_id}><b>Denied by {r.user_name}</b> ({fmtDate(r.decided_at, true)}): {r.reason}</div>)}
         </div>
       )}
-      {s?.locked && <div className="mb-4 rounded-lg border border-line bg-page px-4 py-2 text-[13px] text-ink-500">Rev {s.rev_label} is <b>locked</b> (replaced on {fmtDate(s.locked_at)} by {s.locked_by_name}). Only the drawing admin can see it.</div>}
+      {s?.locked && <div className="mb-4 rounded-lg border border-line bg-page px-4 py-2 text-[13px] text-ink-500">{revText(s.rev_label)} is <b>locked</b> (replaced on {fmtDate(s.locked_at)} by {s.locked_by_name}). Only the drawing admin can see it.</div>}
 
       <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
         <div className={`${card} overflow-hidden`}>
-          {url ? <PdfPane url={url} title={`${det.drawing.drawing_no} Rev ${s?.rev_label}`} />
+          {url ? <PdfPane url={url} title={`${det.drawing.drawing_no} ${revText(s?.rev_label)}`} />
             : <div className="grid h-[60vh] place-items-center text-sm text-ink-400">Loading the PDF…</div>}
         </div>
         <div className="space-y-4">

@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { apiError } from "../apiClient";
 import { dc, type DrawingRow, type Folder, type Page } from "../api";
 import { useDc } from "../DrawingLayout";
-import { btn, btnDanger, btnPrimary, btnSm, card, Empty, ErrorLine, fmtDate, input, nf, Pager, Pill, td, th, useDebounced, useFolderTree } from "../ui";
+import { btn, btnDanger, btnPrimary, btnSm, card, Empty, ErrorLine, fmtDate, input, nf, Pager, Pill, revCell, td, th, useDebounced, useFolderTree } from "../ui";
 
 export default function Tree() {
   const nav = useNavigate();
@@ -149,7 +149,7 @@ export default function Tree() {
                     <tr key={d.id} onClick={() => nav(`/view/${d.id}`)} className="cursor-pointer hover:bg-hover">
                       <td className={`${td} tr-name font-mono font-semibold text-ink-900`}>{d.drawing_no}</td>
                       {sub && <td className={`${td} tr-c-folder text-ink-400`}>{d.folder_path.split(" › ").slice(-1)[0]}</td>}
-                      <td className={`${td} font-mono`}>{d.rev_label}</td><td className={td}><Pill s={d.status} /></td><td className={`${td} tr-c-upd whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
+                      <td className={`${td} font-mono`}>{revCell(d.rev_label)}</td><td className={td}><Pill s={d.status} /></td><td className={`${td} tr-c-upd whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
                     </tr>
                   ))}
                 </tbody>

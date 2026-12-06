@@ -231,7 +231,7 @@ async def revision_file(revision_id: str, request: Request, download: bool = Fal
         request.client.host if request.client else None,
     )
     # The file keeps the name it was uploaded with (fallback: drawing no + revision).
-    name = (rv.original_filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip() or f"{d.drawing_no}_Rev_{rv.rev_label}.pdf"
+    name = (rv.original_filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip() or (f"{d.drawing_no}.pdf" if rv.rev_label in ("", svc.FIRST_REV) else f"{d.drawing_no}_Rev_{rv.rev_label}.pdf")
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
     disposition = "attachment" if download else "inline"
@@ -316,10 +316,11 @@ async def revise(
     drawing_id: str,
     file: UploadFile = File(...),
     reviewer_ids: str = Form(""),
+    confirm_name: bool = Form(False),
     user: User = Depends(dc_admin),
 ):
     """New revision: PDF (+ who gets the mail). The revision number is counted on automatically."""
-    d = await _with_upload_cleanup(svc.revise(drawing_id, file, user, _ids(reviewer_ids)))
+    d = await _with_upload_cleanup(svc.revise(drawing_id, file, user, _ids(reviewer_ids), confirm_name))
     return {"id": str(d.id), "rev_label": d.current_rev_label}
 
 

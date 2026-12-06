@@ -51,10 +51,16 @@ async def _load(revision_id: uuid.UUID) -> tuple[DrawingRevision, Drawing] | tup
     return rv, d
 
 
+
+def rev_text(label) -> str:
+    """"Original" for the first issue (label 0), otherwise "Rev A" ... (same rule as drawing_service.rev_text)."""
+    lab = (label or "").strip()
+    return "Original" if lab in ("", "0") else f"Rev {lab}"
+
 def _facts(d: Drawing, rv: DrawingRevision) -> str:
     return E.table([
         ("Drawing", E.esc(d.drawing_no)),
-        ("Revision", E.esc(rv.rev_label)),
+        ("Revision", E.esc(rev_text(rv.rev_label))),
         ("What changed", E.esc(rv.change_note)),
         ("Uploaded by", f"{E.esc(rv.uploaded_by_name)} on {E.fmt_date(rv.uploaded_at)}"),
     ])
@@ -72,7 +78,7 @@ def _link(d: Drawing) -> str:
 
 def review_mail(d, rv, user_name: str, revised: bool) -> tuple[str, str]:
     """Subject + HTML of the confirmation mail. Used for sending and for the admin's Preview."""
-    title = f"Please confirm drawing {E.esc(d.drawing_no)} Rev {E.esc(rv.rev_label)}"
+    title = f"Please confirm drawing {E.esc(d.drawing_no)} {E.esc(rev_text(rv.rev_label))}"
     body = (
         f"<p>A {'revised' if revised else 'new'} controlled drawing has been released. Please check it on "
         f"screen in {APP_NAME} and <b>Confirm</b> it, or <b>Deny</b> it with the reason - the reason goes "
@@ -80,8 +86,8 @@ def review_mail(d, rv, user_name: str, revised: bool) -> tuple[str, str]:
         f"{_facts(d, rv)}{_link(d)}"
         + E.note("You get a daily reminder until you confirm or deny.")
     )
-    subject = f"{'Revised drawing' if revised else 'New drawing'} for confirmation: {d.drawing_no} Rev {rv.rev_label}"
-    return subject, _wrap(title, body, f"{d.drawing_no} Rev {rv.rev_label} needs your confirmation")
+    subject = f"{'Revised drawing' if revised else 'New drawing'} for confirmation: {d.drawing_no} {rev_text(rv.rev_label)}"
+    return subject, _wrap(title, body, f"{d.drawing_no} {rev_text(rv.rev_label)} needs your confirmation")
 
 
 async def send_review_requests(revision_id: uuid.UUID, revised: bool) -> None:
@@ -117,7 +123,7 @@ async def send_denied(revision_id: uuid.UUID, denier_id: uuid.UUID) -> None:
         return
     to = await drawing_service.admin_emails()
     cc = [r.user_email for r in reviews if r.user_email]
-    title = f"Drawing {E.esc(d.drawing_no)} Rev {E.esc(rv.rev_label)} was denied"
+    title = f"Drawing {E.esc(d.drawing_no)} {E.esc(rev_text(rv.rev_label))} was denied"
     body = (
         f"<p><b>{E.esc(denial.user_name)}</b> denied this drawing on {E.fmt_date(denial.decided_at)}.</p>"
         + E.table([("Reason", E.esc(denial.reason))])
@@ -127,7 +133,7 @@ async def send_denied(revision_id: uuid.UUID, denier_id: uuid.UUID) -> None:
         + _link(d)
     )
     await E.send(
-        to or cc, f"Drawing denied: {d.drawing_no} Rev {rv.rev_label}",
+        to or cc, f"Drawing denied: {d.drawing_no} {rev_text(rv.rev_label)}",
         _wrap(title, body, f"Denied by {denial.user_name}: {denial.reason}"),
         cc_emails=cc if to else None, email_type="drawing_denied", dedupe_key=f"dc-deny-{rv.id}",
     )
@@ -147,13 +153,13 @@ async def send_approved(revision_id: uuid.UUID) -> None:
     uploader = await repo.get(User, rv.uploaded_by)
     to = list(dict.fromkeys(([uploader.email] if uploader and uploader.email else []) + await drawing_service.admin_emails()))
     rows = [[E.esc(r.user_name), E.fmt_date(r.decided_at)] for r in sorted(reviews, key=lambda r: r.decided_at or _now())]
-    title = f"Drawing {E.esc(d.drawing_no)} Rev {E.esc(rv.rev_label)} - confirmed by everyone"
+    title = f"Drawing {E.esc(d.drawing_no)} {E.esc(rev_text(rv.rev_label))} - confirmed by everyone"
     body = (
         "<p>Every selected user has confirmed this drawing.</p>"
         + _facts(d, rv) + E.data_table(["Confirmed by", "Date"], rows) + _link(d)
     )
     await E.send(
-        to, f"Drawing confirmed by everyone: {d.drawing_no} Rev {rv.rev_label}",
+        to, f"Drawing confirmed by everyone: {d.drawing_no} {rev_text(rv.rev_label)}",
         _wrap(title, body, "All listed users confirmed"),
         email_type="drawing_approved", dedupe_key=f"dc-ok-{rv.id}",
     )
@@ -201,7 +207,7 @@ async def send_reminders(revision_id: uuid.UUID | None = None, force: bool = Fal
             waiting = (_now() - (r.notified_at or rv.uploaded_at)).days
             lines.append(
                 f"<tr><td style='padding:6px 10px;border-bottom:1px solid #eee'><b>{E.esc(d.drawing_no)}</b></td>"
-                f"<td style='padding:6px 10px;border-bottom:1px solid #eee'>Rev {E.esc(rv.rev_label)}</td>"
+                f"<td style='padding:6px 10px;border-bottom:1px solid #eee'>{E.esc(rev_text(rv.rev_label))}</td>"
                 f"<td style='padding:6px 10px;border-bottom:1px solid #eee;white-space:nowrap'>"
                 f"{'Today' if waiting < 1 else str(waiting) + ' day' + ('s' if waiting != 1 else '')}</td>"
                 f"<td style='padding:6px 10px;border-bottom:1px solid #eee'>"
@@ -259,7 +265,7 @@ async def send_bulk_requests(revision_ids: list[uuid.UUID]) -> int:
         n = len(items)
         lines = "".join(
             f"<tr><td style='padding:6px 10px;border-bottom:1px solid #eee'><b>{E.esc(d.drawing_no)}</b></td>"
-            f"<td style='padding:6px 10px;border-bottom:1px solid #eee'>Rev {E.esc(rv.rev_label)}</td>"
+            f"<td style='padding:6px 10px;border-bottom:1px solid #eee'>{E.esc(rev_text(rv.rev_label))}</td>"
             "</tr>"
             for _r, rv, d in items[:200]
         )

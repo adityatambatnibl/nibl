@@ -5,7 +5,7 @@ import { apiError } from "../apiClient";
 import { dc, type DrawingRow, type Folder, type Page } from "../api";
 import { useDc } from "../DrawingLayout";
 import ReviseModal from "../ReviseModal";
-import { btnPrimarySm, btnSm, card, Empty, ErrorLine, field as fieldCls, fmtDate, input, nf, Pager, Pill, td, th, useDebounced } from "../ui";
+import { btnPrimarySm, btnSm, card, Empty, ErrorLine, field as fieldCls, fmtDate, input, revCell, nf, Pager, Pill, td, th, useDebounced } from "../ui";
 
 const STATUSES = [["all", "All"], ["pending", "Needs attention"], ["under_review", "Under review"], ["denied", "Denied"], ["approved", "Released"]];
 
@@ -104,7 +104,7 @@ export default function Home() {
                 <tr key={d.id} className="hover:bg-hover">
                   <td className={`${td} font-mono font-semibold text-ink-900`}>{d.drawing_no}{d.awaiting_me && <span className="ml-2 rounded bg-alert-bg px-1.5 py-0.5 font-sans text-[10px] font-bold text-alert">YOUR REVIEW</span>}</td>
                   <td className={`${td} text-ink-400`}>{d.folder_path}</td>
-                  <td className={`${td} font-mono`}>{d.rev_label}</td>
+                  <td className={`${td} font-mono`}>{revCell(d.rev_label)}</td>
                   <td className={td}><Pill s={d.status} /></td>
                   <td className={`${td} whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
                   <td className={`${td} text-right`}>
