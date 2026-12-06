@@ -1,5 +1,5 @@
 {
-  "_help": "Application registry for the NIBL portal cards. Add one object per application. The portal re-reads this file automatically; no restart is needed. Fields: id, name, subtitle, description, icon, order, status (active | coming_soon | hidden), launch.url (where the card opens), launch.token_param (optional: the portal access token is passed in the URL hash under this name), backend.base_url plus provision_path / access_path / validate_path (see shared/documentation/ARCHITECTURE.md, section 'Application contract').",
+  "_help": "Application registry for the NIBL portal cards. Add one object per application. The portal re-reads this file automatically; no restart is needed. Fields: id, name, subtitle, description, icon, order, status (active | coming_soon | hidden), launch.url (where the card opens), launch.token_param (optional: the portal access token is passed in the URL hash under this name), backend.base_url plus provision_path / access_path / validate_path (see shared/documentation/ARCHITECTURE.md, section 'Application contract'). Optional 'admin' block = shown in the Admin hub (button next to Profile): mode 'roles' (permissions kept in the portal, list the roles) or mode 'link' (the application's own admin screen at url; check_path asks the application whether the person is an admin there). 'access_mode': 'portal_roles' = the card opens for anyone holding a role of this project in the Admin hub.",
   "projects": [
     {
       "id": "oipm",
@@ -17,6 +17,13 @@
         "provision_path": "/portal/users",
         "access_path": "/portal/access/{user_id}",
         "validate_path": "/portal/validate"
+      },
+      "admin": {
+        "mode": "link",
+        "url": "/oipm/",
+        "label": "Open OIPM admin",
+        "note": "OIPM keeps its own approvals, roles (employee / HOD / accounts / plant head / admin) and admin dashboard.",
+        "check_path": "/portal/role/{user_id}"
       }
     },
     {
@@ -60,7 +67,7 @@
       "description": "Raise and track IT support tickets.",
       "icon": "/logos/ticketing.svg",
       "order": 4,
-      "status": "active",
+      "status": "hidden",
       "launch": {
         "url": "/ticketing/"
       },
@@ -68,6 +75,47 @@
         "base_url": "http://127.0.0.1:8003/api",
         "provision_path": "/portal/users",
         "access_path": "/portal/access/{user_id}"
+      }
+    },
+    {
+      "id": "der",
+      "name": "DER",
+      "subtitle": "Employee & Machine Efficiency",
+      "description": "Daily DPR upload, operator-wise and machine-wise productivity reports, contract & casual worker master.",
+      "icon": "/logos/der.svg",
+      "order": 5,
+      "status": "active",
+      "launch": {
+        "url": "/der/"
+      },
+      "access_mode": "portal_roles",
+      "backend": {
+        "base_url": "http://127.0.0.1:8004/api"
+      },
+      "admin": {
+        "mode": "roles",
+        "roles": [
+          {
+            "id": "admin",
+            "label": "Admin",
+            "help": "Manages DER permissions and settings, approves and sends reports, sees everything."
+          },
+          {
+            "id": "uploader",
+            "label": "DPR uploader",
+            "help": "Uploads the DPR + stop code files, assigns Employee IDs, submits the reports."
+          },
+          {
+            "id": "hr",
+            "label": "HR (worker master)",
+            "help": "Adds, edits and deletes contract / casual workers, departments and contractors."
+          },
+          {
+            "id": "viewer",
+            "label": "Report viewer",
+            "help": "Opens past reports and the all-days Excel files. No changes."
+          }
+        ]
       }
     }
   ]

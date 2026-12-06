@@ -16,6 +16,13 @@ async def my_projects(user=Depends(get_current_user), db: Session = Depends(get_
     return await project_service.cards_for(db, user)
 
 
+@router.post("/{project_id}/request-access")
+def request_access(project_id: str, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Locked card of an application whose access is managed in the Admin hub: ask its administrator."""
+    from app.services import admin_hub_service
+    return admin_hub_service.request_access(db, user, project_id)
+
+
 @router.get("/registry")
 def registry(_=Depends(require_portal_admin)):
     """The raw registry (shared/configuration/projects.json), for the admin page."""

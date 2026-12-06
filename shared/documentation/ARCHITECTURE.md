@@ -21,6 +21,8 @@
 | AI Drawing backend | FastAPI, SQLAlchemy async (asyncpg), APScheduler | 8002 | `nibl_drawing` | `applications/AI-Drawing-Control/backend` |
 | IT Support frontend | React 19, Vite, Tailwind 3 (JSX) | 5177 (dev) | — | `applications/Ticketing/frontend` |
 | IT Support backend | Java 21, Spring Boot 3.5, JPA (Hibernate), STOMP WebSocket | 8003 | `nibl_ticketing` | `applications/Ticketing/backend` |
+| DER frontend | React 19, Vite (JSX) | 5178 (dev) | — | `applications/DER/frontend` |
+| DER backend | FastAPI, SQLAlchemy (sync), pandas report engine, APScheduler | 8004 | `nibl_der` | `applications/DER/backend` |
 
 In production IIS serves all four frontends under one host (`http://nibl`), which keeps the browser session (cookie and local storage) shared.
 
@@ -155,3 +157,13 @@ src/
 * **IT Support live updates (`/ticketing/ws-ticketing`) are not signed in**: anyone on the network who opens that socket receives ticket broadcasts, as before the portal. Add a STOMP `CONNECT` token check (ChannelInterceptor) before exposing the site outside the LAN.
 * **IT Support user ids are numbers** inside IT Support; the portal UUID is kept in `users.portal_id`.
 * **The browser's built-in PDF viewer download button cannot be logged** in AI Drawing Control. A pdf.js viewer would close that gap.
+
+
+## 11. Central project permissions (Admin hub) - added for DER
+
+DER is the first application whose access is decided **in the portal** instead of in its own users table
+(`"access_mode": "portal_roles"` in projects.json). The card is open for anyone holding at least one DER role in
+`nibl_portal.project_roles`; anyone else sees **Request access**. DER checks the roles on every request through
+`GET /portal-api/internal/roles/{user_id}?project=der` (X-Portal-Key, cached 30 s). OIPM, NPD, Drawing Control and
+IT Support keep their own approval exactly as before; the Admin hub only links to OIPM's admin dashboard
+(OIPM got one read-only endpoint, `GET /api/v1/portal/role/{user_id}`, so the hub knows who is an OIPM admin).

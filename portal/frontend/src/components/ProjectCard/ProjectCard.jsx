@@ -9,6 +9,7 @@ const FOOTER = {
     missing: "SETTING UP ACCESS...",
     unavailable: "NOT REACHABLE",
     coming_soon: "COMING SOON",
+    request: "REQUEST ACCESS",
 };
 
 // Line-drawn padlock in the same white stroke style as the "open" arrow.

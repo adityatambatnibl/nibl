@@ -2,6 +2,7 @@
 import { NavLink } from "react-router-dom";
 
 const LINKS = [
+    { to: "/admin-hub", label: "Admin hub", end: true },
     { to: "/admin", label: "Users", end: true },
     { to: "/projects", label: "Applications" },
     { to: "/profile", label: "My profile" },

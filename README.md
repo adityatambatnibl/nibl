@@ -8,7 +8,8 @@ One sign-in page and one card page. Behind them sit independent applications:
 | 1 | **OIPM**: One Person One Improvement | `/oipm/` | `applications/OIPM/backend` (8000) | `nibl_oipm` |
 | 2 | **NPD**: APQP timelines + order tracking | `/npd/` | `applications/NPD/backend` (8001) | `nibl_npd` |
 | 3 | **AI Drawing Control**: controlled PDF drawings | `/drawing-control/` | `applications/AI-Drawing-Control/backend` (8002) | `nibl_drawing` |
-| 4 | **IT Support**: IT ticketing tool (Java / Spring Boot) | `/ticketing/` | `applications/Ticketing/backend` (8003) | `nibl_ticketing` |
+| 4 | **IT Support**: IT ticketing tool (Java / Spring Boot) – card hidden (`"status": "hidden"` in projects.json), code and data kept | `/ticketing/` | `applications/Ticketing/backend` (8003) | `nibl_ticketing` |
+| 5 | **DER**: Employee & Machine Efficiency – DPR upload, operator / machine productivity reports, contract worker master | `/der/` | `applications/DER/backend` (8004) | `nibl_der` |
 
 The detailed design is in [`shared/documentation/ARCHITECTURE.md`](shared/documentation/ARCHITECTURE.md). What changed during the restructure is in [`shared/documentation/RESTRUCTURE-REPORT.md`](shared/documentation/RESTRUCTURE-REPORT.md).
 
@@ -105,6 +106,8 @@ To start one part on its own, double-click its `run-dev.bat` or use these comman
 | AI Drawing frontend | `applications\AI-Drawing-Control\frontend` → `npm run dev` | http://localhost:5176/drawing-control/ |
 | IT Support backend | `applications\Ticketing\backend` → `mvnw.cmd spring-boot:run` (JDK 21+) | http://localhost:8003/api/health |
 | IT Support frontend | `applications\Ticketing\frontend` → `npm run dev` | http://localhost:5177/ticketing/ |
+| DER backend | `applications\DER\backend` → `venv\Scripts\python.exe -m uvicorn main:app --reload --port 8004` | http://localhost:8004/api/docs |
+| DER frontend | `applications\DER\frontend` → `npm run dev` | http://localhost:5178/der/ |
 
 > Use the portal address (5173) for normal work. The portal dev server forwards `/oipm`, `/npd`, `/ai-drawing-control` and all APIs, so the sign-in is shared, exactly like on the server.
 
@@ -198,3 +201,18 @@ The full checklist is in [`shared/deployment/DEPLOY.md`](shared/deployment/DEPLO
 | `nibl_drawing` | drawing | `users`, `dc_folders`, `dc_drawings`, `dc_revisions`, `dc_reviews`, `dc_reviewer_list`, `dc_access_log`, `audit_logs`, `email_logs` |
 
 The user id is the same UUID in all four databases. The old shared database (`nibl_workspace`) is only the copy source: keep it until the new system is checked, then it may be dropped (take a `pg_dump` first). Re-running SETUP after that does not recreate it.
+
+
+## Admin hub (button next to Profile) and DER
+
+* **Admin button** (portal header): shown only to administrators. One tile per project.
+  * Projects whose permissions are kept in the portal (`"admin": {"mode": "roles"}` in projects.json, e.g. **DER**): give / change / remove roles,
+    approve or reject **Request access** from the locked card, full history. Tables: `nibl_portal.project_roles`, `project_access_requests`, `project_role_log`.
+  * Projects with their own admin screen (`"mode": "link"`, e.g. **OIPM**): the tile opens that screen unchanged.
+  * **Super admins** see every project. The first one is set by `HUB_SUPERADMINS` in `portal\backend\.env` (default `yash.davkhar@nibl.in`); portal admins are super admins too.
+  * A new project joins the hub by adding an `"admin"` block to its entry in `shared/configuration/projects.json`.
+* **DER roles**: Admin (everything, approve & send, settings) · DPR uploader · HR (worker master) · Report viewer. DER asks the portal for them
+  (`GET /portal-api/internal/roles/{user}?project=der`, X-Portal-Key).
+* **DER data**: text in `nibl_der`; files in `applications\DER\data` (uploads, reports, all-days Excel files, Final Norms, logos).
+* **From the old Streamlit system** (`D:\EMP AND MAC`): run `scripts\MIGRATE-EMP-AND-MAC.bat` once (reads the old folder, never changes it).
+  SETUP writes DER's `.env` with `DRY_RUN=true` (no mail) so both can run side by side; set `DRY_RUN=false` on the day the old system is switched off.

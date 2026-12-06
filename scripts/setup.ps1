@@ -14,6 +14,7 @@
 #  4. Writes the four backend .env files from your existing settings
 #     (scripts\configure_env.py - existing values are never overwritten)
 #  5. Creates each backend's Python environment and installs packages.
+#  Extra: IT Support (nibl_ticketing) and DER (nibl_der): database + .env + Python.
 # =============================================================================
 
 param(
@@ -29,7 +30,9 @@ param(
     [string]$OldOipmDir = "",
     [string]$OldNpdDir  = "",
     # IT Support (Ticketing): who is admin there from day one (comma-separated e-mails)
-    [string]$TicketingAdmins = "it@nibl.in"
+    [string]$TicketingAdmins = "it@nibl.in",
+    # DER: the old Streamlit folder - its .env gives the mail settings (MAIL_USER / MAIL_PASSWORD)
+    [string]$EmpMacDir = "D:\EMP AND MAC"
 )
 
 $ErrorActionPreference = "Continue"
@@ -216,6 +219,49 @@ if (-not (Test-Path -LiteralPath $tEnv)) {
     Say "   wrote applications\Ticketing\backend\.env (admins: $TicketingAdmins)" "Green"
 } else { Say "   applications\Ticketing\backend\.env exists - not changed" }
 if (-not (Get-Command java -ErrorAction SilentlyContinue)) { Say "   Java is not installed: IT Support needs JDK 21+ (https://adoptium.net)" "Yellow" }
+
+# ---------------------------------------------------------------------------
+Step "Extra  DER (Employee & Machine Efficiency) - database nibl_der + backend .env + Python"
+# ---------------------------------------------------------------------------
+# Tables are created by DER itself on first start. Old data from EMP AND MAC: scripts\MIGRATE-EMP-AND-MAC.bat
+if ((Val "postgres" "select 1 from pg_database where datname='nibl_der'") -ne "1") {
+    Psql "postgres" @("-c", "CREATE DATABASE nibl_der;") | Out-Null
+    Say "   created database nibl_der" "Green"
+} else { Say "   database nibl_der exists" }
+$dEnv = Join-Path $Root "applications\DER\backend\.env"
+if (-not (Test-Path -LiteralPath $dEnv)) {
+    $p = @{}; $m = @{}
+    foreach ($pair in @(@($p, (Join-Path $Root "portal\backend\.env")), @($m, (Join-Path $EmpMacDir ".env")))) {
+        foreach ($l in Get-Content -LiteralPath $pair[1] -Encoding UTF8 -ErrorAction SilentlyContinue) {
+            $t = $l.Trim(); if (-not $t -or $t.StartsWith("#") -or -not $t.Contains("=")) { continue }
+            $i = $t.IndexOf("="); $pair[0][$t.Substring(0, $i).Trim()] = $t.Substring($i + 1).Trim().Trim('"').Trim("'")
+        }
+    }
+    if (-not $p["JWT_SECRET_KEY"]) { Say "   portal\backend\.env has no JWT_SECRET_KEY - fill applications\DER\backend\.env by hand (see .env.example)" "Yellow" }
+    $pw = [uri]::EscapeDataString([string]$p["DB_PASSWORD"])
+    $lines = @(
+        "# Written by scripts\SETUP.bat from portal\backend\.env (+ mail from $EmpMacDir\.env). Never commit this file.",
+        "DATABASE_URL=postgresql+psycopg2://$($p['DB_USER']):$pw@$($p['DB_HOST']):$($p['DB_PORT'])/nibl_der",
+        "PORTAL_JWT_SECRET=$($p['JWT_SECRET_KEY'])", "PORTAL_SERVICE_KEY=$($p['PORTAL_SERVICE_KEY'])",
+        "PORTAL_INTERNAL_URL=http://127.0.0.1:8010/portal-api", "APP_BASE_URL=$PublicUrl/der", "STORAGE_DIR=../data",
+        "MAIL_USER=$($m['MAIL_USER'])", "MAIL_PASSWORD=$($m['MAIL_PASSWORD'])", "EMAIL_ENABLED=true",
+        "# DRY_RUN=true: DER builds and saves everything but sends NO mail - for running next to the old EMP AND MAC system.",
+        "# Set it to false on the day the old system is switched off (then restart DER).",
+        "DRY_RUN=true",
+        "HR_MAIL_TIME=09:30",
+        "CORS_ORIGINS=$PublicUrl,http://localhost:5173,http://127.0.0.1:5173",
+        "ENVIRONMENT=development"
+    )
+    # No BOM: the first key would not be read.
+    [IO.File]::WriteAllLines($dEnv, $lines, (New-Object Text.UTF8Encoding $false))
+    Say "   wrote applications\DER\backend\.env (DRY_RUN=true - no DER mail until you switch over)" "Green"
+} else { Say "   applications\DER\backend\.env exists - not changed" }
+$dDir = Join-Path $Root "applications\DER\backend"
+$dPy = Join-Path $dDir "venv\Scripts\python.exe"
+if (-not (Test-Path $dPy)) { & python -m venv (Join-Path $dDir "venv") }
+& $dPy -m pip install -q -r (Join-Path $dDir "requirements.txt") 2>&1 | Out-Null
+Say "   applications\DER\backend ready" "Green"
+if (Test-Path -LiteralPath (Join-Path $EmpMacDir "data")) { Say "   old data found in $EmpMacDir - copy it once with scripts\MIGRATE-EMP-AND-MAC.bat" "Yellow" }
 
 Say ""
 Say "==================================================================" "Green"

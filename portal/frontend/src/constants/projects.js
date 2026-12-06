@@ -8,6 +8,7 @@ export const PROJECT_THEMES = {
     oipm: { className: "oipm-card" },
     npd: { className: "npd-card" },
     "ai-drawing-control": { className: "npd-card drawing-card" },
+    der: { className: "npd-card der-card" },
 };
 
 export const DEFAULT_THEME = { className: "npd-card generic-card" };

@@ -25,6 +25,10 @@ $Apps = @(
 # its service. It is NOT part of the one-time switch above, and not in $NiblDbs (never renamed).
 $TicketingApp = @{ Service = "NIBL-Ticketing-API"; Dir = "applications\Ticketing"; LivePort = 8003; TestPort = 9003; Health = "/api/health"; IisPath = "/ticketing"; Java = $true }
 if (Get-Service -Name $TicketingApp.Service -ErrorAction SilentlyContinue) { $Apps += $TicketingApp }
+# DER (Employee & Machine Efficiency) joins the same way once scripts\DEPLOY-SERVER.bat has installed
+# its service. Not in $NiblDbs either (its database nibl_der is never renamed).
+$DerApp = @{ Service = "NIBL-DER-API"; Dir = "applications\DER"; LivePort = 8004; TestPort = 9004; Health = "/api/health"; IisPath = "/der" }
+if (Get-Service -Name $DerApp.Service -ErrorAction SilentlyContinue) { $Apps += $DerApp }
 $NiblDbs  = @("nibl_portal", "nibl_oipm", "nibl_npd", "nibl_drawing")
 $TestSite = "nibl-test"
 

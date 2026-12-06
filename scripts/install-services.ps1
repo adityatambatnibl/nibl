@@ -1,4 +1,4 @@
-# Installs / updates the five backends as Windows services with NSSM.
+# Installs / updates the six backends (incl. DER :8004) as Windows services with NSSM.
 # IT Support (Ticketing) is Java: run scripts\BUILD-ALL.bat first so target\ticketing.jar exists.
 # Run as Administrator on the SERVER, after scripts\SETUP.bat and scripts\BUILD-ALL.bat.
 #   powershell -ExecutionPolicy Bypass -File scripts\install-services.ps1 -Nssm "C:\tools\nssm\win64\nssm.exe"
@@ -10,7 +10,8 @@ $services = @(
     @{ Name = "NIBL-OIPM-API";       Dir = "applications\OIPM\backend" },
     @{ Name = "NIBL-NPD-API";        Dir = "applications\NPD\backend" },
     @{ Name = "NIBL-AIDrawing-API";  Dir = "applications\AI-Drawing-Control\backend" },
-    @{ Name = "NIBL-Ticketing-API";  Dir = "applications\Ticketing\backend" }
+    @{ Name = "NIBL-Ticketing-API";  Dir = "applications\Ticketing\backend" },
+    @{ Name = "NIBL-DER-API";        Dir = "applications\DER\backend" }
 )
 # Start after PostgreSQL, so a server reboot does not leave the APIs without a database.
 $pgService = (Get-Service -Name "postgresql*" -ErrorAction SilentlyContinue | Select-Object -First 1).Name

@@ -123,3 +123,30 @@
     display: inline-flex; align-items: center; justify-content: center;
     box-shadow: 0 1px 4px rgba(0,0,0,.4);
 }
+
+/* DER - Employee & Machine Efficiency */
+.der-card { background: linear-gradient(135deg, #b8231c, #6a0c08); }
+.project-card .status-request .status-dot { background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25); }
+
+/* Five cards (+ DER): one row on very wide screens, 3 + 2 on laptops, 2 columns on tablets, one on phones. */
+.module-content .project-cards.has-three.has-four.has-five {
+    max-width: 1500px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.module-content .project-cards.has-three.has-four.has-five .card-title,
+.module-content .project-cards.has-three.has-four.has-five .drawing-card .card-title {
+    font-size: clamp(28px, 2.4vw, 44px);
+}
+@media (max-width: 1500px) {
+    .module-content .project-cards.has-three.has-four.has-five { max-width: 1200px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1000px) {
+    .module-content .project-cards.has-three.has-four.has-five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 650px) {
+    .module-content .project-cards.has-three.has-four.has-five { grid-template-columns: 1fr; }
+}
+
+/* Zoomed in / small windows: the cards wrap into more rows than fit the screen.
+   The page grows and scrolls instead of cutting the lower cards off. */
+div.module-page { height: auto; min-height: 100svh; overflow-x: hidden; overflow-y: visible; }

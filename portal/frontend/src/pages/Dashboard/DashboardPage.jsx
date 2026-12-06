@@ -3,13 +3,14 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "../../context/AuthContext";
 import { getProjects, openProject } from "../../services/projectService";
+import { requestAccess } from "../../services/adminHubService";
 import Navbar from "../../components/Navbar/Navbar";
 import ProjectCard from "../../components/ProjectCard/ProjectCard";
 import ProjectAccessModal from "../../components/ProjectCard/ProjectAccessModal";
 import BearingBackground from "../../components/Brand/BearingBackground";
 import BearingSpinner from "../../components/Loading/BearingSpinner";
 
-const TONE = { pending: "pending", missing: "pending", coming_soon: "pending" };
+const TONE = { pending: "pending", missing: "pending", coming_soon: "pending", request: "pending" };
 
 export default function DashboardPage() {
     const { token, refresh } = useAuth();
@@ -58,7 +59,8 @@ export default function DashboardPage() {
 
     async function open(project) {
         if (!project.can_open) {
-            setPopup({ project: project.name, message: project.message, tone: TONE[project.access] || "error" });
+            setPopup({ project: project.name, id: project.id, canRequest: !!project.can_request,
+                       message: project.message, tone: TONE[project.access] || "error" });
             return;
         }
         // A fresh token, so the application receives at least a few minutes of validity.
@@ -76,14 +78,15 @@ export default function DashboardPage() {
                 {error && <div className="error-message" style={{ maxWidth: 640 }}>{error}</div>}
                 {!projects && !error && <BearingSpinner size={64} />}
                 {projects && (
-                    <div className={`project-cards${count >= 3 ? " has-three" : ""}${count >= 4 ? " has-four" : ""}`}>
+                    <div className={`project-cards${count >= 3 ? " has-three" : ""}${count >= 4 ? " has-four" : ""}${count >= 5 ? " has-five" : ""}`}>
                         {projects.map((p, i) => <ProjectCard key={p.id} project={p} index={i} onOpen={open} badge={p.id === "ticketing" ? chatUnread : 0} />)}
                     </div>
                 )}
                 {projects && projects.length === 0 && <p>No applications are registered yet.</p>}
             </main>
             {popup && createPortal(
-                <ProjectAccessModal project={popup.project} message={popup.message} tone={popup.tone} onClose={() => setPopup(null)} />,
+                <ProjectAccessModal project={popup.project} message={popup.message} tone={popup.tone} onClose={() => setPopup(null)}
+                    onRequest={popup.canRequest ? () => requestAccess(token, popup.id) : undefined} />,
                 document.body,
             )}
         </div>

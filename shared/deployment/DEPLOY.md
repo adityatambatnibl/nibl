@@ -167,3 +167,30 @@ From then on `5-UPDATE-LIVE.bat` builds and restarts IT Support with the others,
 ## Rollback
 
 Stop the `NIBL-*` services, start the old two again, and point IIS back at the old folders. The old database was never changed. To undo step 3 only, copy a `.env.bak-<date>` back over `.env` (and set the old PostgreSQL password again).
+
+
+## Deploying a new version (incl. DER) - ONE double-click
+
+1. Copy the new project folder to the server, e.g. `D:\nibl-main-new` (any folder; it may also be the live folder itself).
+2. Double-click **`scripts\DEPLOY-SERVER.bat`** in that folder. In order, stopping at the first problem:
+   - finds the live folder (where the NIBL services run); backup of all databases + uploaded files;
+     copy of the current code to `<BackupDir>\code-before-<date>` (to go back);
+   - copies the new code INTO the live folder - never `.env`, `data`, `venv`, `node_modules`, `logs`, OIPM Gmail files,
+     `deploy-config.ps1` / `deploy-state.json`, dev-PC files;
+   - database `nibl_der` + DER `.env` (production, mail ON; the postgres password is read from `portal\backend\.env`, never changed);
+   - Python packages; one-time copy of old data from `D:\EMP AND MAC` (read only; other folder: `$Cfg.EmpMacDir` in deploy-config.ps1);
+   - builds all screens; creates service **NIBL-DER-API**, restarts all NIBL services (old version stops, new starts);
+     DER creates its tables in `nibl_der` and its folders `applications\DER\data\norms|uploads|reports|assets` on start (checked);
+   - IIS application **`/der`**; weekly backup task; smoke test. If something fails after the copy it offers to put the previous code back.
+   Log: `scripts\switch\logs\deploy-*.log`. Needs Node.js, Python and internet for `npm ci` / `pip` (as every deploy).
+3. Sign in as yash.davkhar@nibl.in -> **Admin** -> **DER** -> give roles (e.g. Jagdish: DPR uploader, Santosh Raut: HR).
+4. Switch the old EMP AND MAC system off (`STOP_ON_THIS_PC.bat` in `D:\EMP AND MAC`) - otherwise the 09:30 HR mail comes twice.
+5. Later updates: the same double-click.
+
+## Weekly backup by mail (Saturday 11:00)
+
+Task **NIBL-Weekly-Backup-Mail** (made by DEPLOY-SERVER.bat) runs `scripts\maintenance\weekly_backup.py`: one zip with a folder per
+project (`<Project>\database\<db>.sql` as SQL text + `<Project>\files\...` from `applications\<Project>\data`), mailed to
+yash.davkhar@nibl.in, aditya.tambat@nibl.in, it@nibl.in with the portal SMTP account. Zips over 18 MB are mailed as several parts
+(each a normal zip). The full zip stays in `<BackupDir>\weekly` (newest 8). Any problem -> error mail with the log to yash.davkhar@nibl.in.
+Passwords (`.env`) are never in the zip. Test now: `Start-ScheduledTask -TaskName NIBL-Weekly-Backup-Mail`.

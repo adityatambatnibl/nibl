@@ -4,8 +4,8 @@
 #  Run by hand any time:  powershell -ExecutionPolicy Bypass -File scripts\backup.ps1
 #
 #  <BackupDir>\<yyyy-MM-dd_HHmm>\
-#       nibl_portal.dump  nibl_oipm.dump  nibl_npd.dump  nibl_drawing.dump  nibl_ticketing.dump   (pg_dump -Fc)
-#       data\OIPM  data\NPD  data\AI-Drawing-Control  data\Ticketing                                 (copies)
+#       nibl_portal.dump  nibl_oipm.dump  nibl_npd.dump  nibl_drawing.dump  nibl_ticketing.dump  nibl_der.dump  (pg_dump -Fc)
+#       data\OIPM  data\NPD  data\AI-Drawing-Control  data\Ticketing  data\DER                       (copies)
 #  Backups older than -KeepDays are removed. Restore one database with:
 #       pg_restore -U postgres -h 127.0.0.1 -p <port> -d <db> --clean <file>.dump
 # =============================================================================
@@ -32,7 +32,8 @@ $oipm   = Read-Env (Join-Path $Root "applications\OIPM\backend\.env")
 $npd    = Read-Env (Join-Path $Root "applications\NPD\backend\.env")
 $draw   = Read-Env (Join-Path $Root "applications\AI-Drawing-Control\backend\.env")
 $tick   = Read-Env (Join-Path $Root "applications\Ticketing\backend\.env")
-$dbs = @($portal["DB_NAME"], $oipm["DB_NAME"], (DbFromUrl $npd["SUPABASE_DB_URL"]), (DbFromUrl $draw["DATABASE_URL"]), $tick["DB_NAME"]) | Where-Object { $_ } | Select-Object -Unique
+$der    = Read-Env (Join-Path $Root "applications\DER\backend\.env")
+$dbs = @($portal["DB_NAME"], $oipm["DB_NAME"], (DbFromUrl $npd["SUPABASE_DB_URL"]), (DbFromUrl $draw["DATABASE_URL"]), $tick["DB_NAME"], (DbFromUrl $der["DATABASE_URL"])) | Where-Object { $_ } | Select-Object -Unique
 if (-not $dbs) { $dbs = "nibl_portal", "nibl_oipm", "nibl_npd", "nibl_drawing" }
 
 $pgDump = $null
@@ -54,7 +55,7 @@ foreach ($db in $dbs) {
 }
 $env:PGPASSWORD = ""
 
-foreach ($app in "OIPM", "NPD", "AI-Drawing-Control", "Ticketing") {
+foreach ($app in "OIPM", "NPD", "AI-Drawing-Control", "Ticketing", "DER") {
     $src = Join-Path $Root "applications\$app\data"
     if (-not (Test-Path $src)) { continue }
     $dst = Join-Path $target "data\$app"
