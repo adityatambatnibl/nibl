@@ -158,16 +158,35 @@ async def _sibling_exists(parent_id, name: str, exclude_id=None) -> bool:
     return await repo.exists(stmt)
 
 
-async def create_folder(name: str, parent_id: str | None, user: User) -> DrawingFolder:
-    name = _clean(name, "Folder name", max_len=60)
+_WIN_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def _check_folder_name(name: str) -> None:
+    """Folder names become real directories: block names that escape the library or clash with internal folders."""
     if "/" in name or "\\" in name:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Folder names cannot contain / or \\.")
+    if re.search(r'[<>:"|?*\x00-\x1f]', name):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, 'Folder names cannot contain < > : " | ? * or control characters.')
+    if name.startswith((".", "_")) or name.endswith((".", " ")):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Folder names cannot start with . or _ , or end with a dot (these are reserved).")
+    if name.split(".")[0].strip().lower() in _WIN_RESERVED:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That folder name is reserved by Windows. Choose another.")
+
+
+async def create_folder(name: str, parent_id: str | None, user: User) -> DrawingFolder:
+    name = _clean(name, "Folder name", max_len=60)
+    _check_folder_name(name)
     parent = await _folder_or_404(parent_id) if parent_id else None
     pid = parent.id if parent else None
     if await _sibling_exists(pid, name):
         raise HTTPException(status.HTTP_409_CONFLICT, f'A folder named "{name}" already exists here.')
     folder = DrawingFolder(parent_id=pid, name=name, created_by=user.name)
-    await repo.add(folder)
+    try:
+        async with repo.savepoint():
+            await repo.add(folder)
+    except repo.IntegrityError:
+        raise HTTPException(status.HTTP_409_CONFLICT, f'A folder named "{name}" already exists here.')
     fm = await folder_map()
     await audit_service.log("dc_folder_created", user, "drawing_folder", str(folder.id), fm.path_str(folder.id))
     dir_key = folder_key(fm, folder.id)
@@ -178,15 +197,18 @@ async def create_folder(name: str, parent_id: str | None, user: User) -> Drawing
 async def rename_folder(folder_id: str, name: str, user: User) -> DrawingFolder:
     folder = await _folder_or_404(folder_id)
     name = _clean(name, "Folder name", max_len=60)
-    if "/" in name or "\\" in name:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Folder names cannot contain / or \\.")
+    _check_folder_name(name)
     if await _sibling_exists(folder.parent_id, name, exclude_id=folder.id):
         raise HTTPException(status.HTTP_409_CONFLICT, f'A folder named "{name}" already exists here.')
     old = folder.name
     old_dir = folder_key(await folder_map(), folder.id)
     folder.name = name
     folder.updated_at = now()
-    await repo.touch()
+    try:
+        async with repo.savepoint():
+            await repo.touch()
+    except repo.IntegrityError:
+        raise HTTPException(status.HTTP_409_CONFLICT, f'A folder named "{name}" already exists here.')
     fm = await folder_map()
     new_dir = folder_key(fm, folder.id)
     if old_dir.lower() != new_dir.lower():
@@ -229,9 +251,27 @@ async def purge_drawing(d: Drawing) -> None:
                 except OSError:
                     pass
 
+    def tidy():                                    # empty folders left behind under library/_history
+        try:
+            top = storage_service.local_path(f"{LIBRARY}/_history")
+        except Exception:  # noqa: BLE001
+            return
+        for k in keys:
+            try:
+                p = storage_service.local_path(k).parent
+            except Exception:  # noqa: BLE001
+                continue
+            while p != top and top in p.parents:
+                try:
+                    p.rmdir()                      # only succeeds when empty
+                except OSError:
+                    break
+                p = p.parent
+
     async def cleanup():
         await storage_service.delete(keys)
         await asyncio.to_thread(sweep)
+        await asyncio.to_thread(tidy)
     after_commit(cleanup)
 
 
@@ -902,7 +942,14 @@ async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids:
     rev_label = FIRST_REV
 
     d = Drawing(folder_id=folder.id, drawing_no=drawing_no, item_code="", description="", created_by=user.name)
-    await repo.add(d)
+    try:
+        async with repo.savepoint():
+            await repo.add(d)
+    except repo.IntegrityError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f'Drawing "{drawing_no}" already exists. To upload a new version, open it and use Revise.',
+        )
     fm = await folder_map()
     rv = await _store_revision(d, fm, content, filename, rev_label, "First issue", reviewers, user)
 

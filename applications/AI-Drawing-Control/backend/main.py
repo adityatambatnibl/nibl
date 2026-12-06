@@ -73,6 +73,18 @@ async def db_session(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Browser-side protections on every answer (no change to what the API does)."""
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "SAMEORIGIN")
+    h.setdefault("Referrer-Policy", "same-origin")
+    h.setdefault("Cache-Control", "no-store")
+    return response
+
+
 app.include_router(drawing_routes.router, prefix="/api")
 app.include_router(portal_routes.router, prefix="/api")
 
