@@ -6,7 +6,7 @@ import { dc, type DcUser, type DrawingRow, type Folder } from "../api";
 import { AdminOnly, useDc } from "../DrawingLayout";
 import ReviseModal from "../ReviseModal";
 import MailPreviewModal from "../MailPreviewModal";
-import { btn, btnPrimary, btnPrimarySm, card, ErrorLine, FolderSelect, input, PageHead, Pill, revCell, ReviewerPicker, td, th, useDebounced } from "../ui";
+import { btn, btnPrimary, btnPrimarySm, card, ErrorLine, FolderSelect, input, PageHead, Pill, revCell, REV_CHOICES, ReviewerPicker, td, th, todayIso, useDebounced } from "../ui";
 
 function UploadInner() {
   const nav = useNavigate();
@@ -19,6 +19,9 @@ function UploadInner() {
   const [folder, setFolder] = useState(params.get("folder") ?? "");
   const [file, setFile] = useState<File | null>(null);
   const name = file ? file.name.replace(/\.pdf$/i, "").trim() : "";
+  const [number, setNumber] = useState("");
+  const [rev, setRev] = useState("0");
+  const [revDate, setRevDate] = useState(todayIso());
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   // revise tab
@@ -44,9 +47,13 @@ function UploadInner() {
     if (!file) return setErr("Choose the PDF file.");
     if (!file.name.toLowerCase().endsWith(".pdf")) return setErr("Only controlled PDF copies can be uploaded — this file is not a .pdf.");
     if (!name) return setErr("The PDF file name is empty.");
+    if (!number.trim()) return setErr("Enter the drawing number.");
+    if (!revDate) return setErr("Enter the revision date.");
+    if (revDate > todayIso()) return setErr("The revision date cannot be in the future.");
     if (!ids.length) return setErr("Choose at least one person to confirm the drawing.");
     const fd = new FormData();
     fd.append("file", file); fd.append("folder_id", folder); fd.append("reviewer_ids", ids.join(","));
+    fd.append("drawing_number", number.trim()); fd.append("rev_label", rev); fd.append("rev_date", revDate);
     setBusy(true);
     try { const r = await dc.upload(fd); refresh(); nav(`/view/${r.id}`); }
     catch (e) { setErr(apiError(e, "Upload failed.")); }
@@ -68,9 +75,22 @@ function UploadInner() {
             <label className="block text-[12px] font-semibold text-ink-700">Folder<div className="mt-1"><FolderSelect folders={folders} value={folder} onChange={setFolder} /></div></label>
             <label className="block text-[12px] font-semibold text-ink-700">PDF file (controlled copy)<input type="file" accept=".pdf,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`${input} mt-1`} /></label>
           </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <label className="block text-[12px] font-semibold text-ink-700">Drawing number <span className="text-danger">*</span>
+              <input value={number} onChange={(e) => setNumber(e.target.value)} maxLength={60} placeholder="e.g. NIBL-GBD-1234 or 22205" className={`${input} mt-1 font-mono`} />
+            </label>
+            <label className="block text-[12px] font-semibold text-ink-700">Revision <span className="text-danger">*</span>
+              <select value={rev} onChange={(e) => setRev(e.target.value)} className={`${input} mt-1`}>
+                {REV_CHOICES.map((r) => <option key={r} value={r}>{r === "0" ? "Nil" : r}</option>)}
+              </select>
+            </label>
+            <label className="block text-[12px] font-semibold text-ink-700">Revision date <span className="text-danger">*</span>
+              <input type="date" value={revDate} max={todayIso()} onChange={(e) => setRevDate(e.target.value)} className={`${input} mt-1`} />
+            </label>
+          </div>
           <div className="rounded-lg border border-line bg-page px-3 py-2 text-[13px] text-ink-700">
             Drawing name: <b className="font-mono">{name || "— taken from the PDF file name —"}</b>
-            <span className="text-ink-400"> · Original (no revision) · released at once</span>
+            <span className="text-ink-400"> · Rev {rev === "0" ? "Nil" : rev} · released at once</span>
           </div>
           <div>
             <p className="mb-1 text-[12px] font-semibold text-ink-700">Mail for confirmation to <b>{ids.length}</b> person{ids.length === 1 ? "" : "s"}</p>
@@ -107,7 +127,7 @@ function UploadInner() {
           {found.length === 0 && <p className="p-6 text-center text-sm text-ink-500">No drawings match.</p>}
         </div>
       )}
-      {preview && <MailPreviewModal fileName={file?.name ?? ""} reviewerIds={ids} onClose={() => setPreview(false)} />}
+      {preview && <MailPreviewModal fileName={file?.name ?? ""} reviewerIds={ids} revLabel={rev} drawingNumber={number} revDate={revDate} onClose={() => setPreview(false)} />}
       {revise && <ReviseModal drawingId={revise} onClose={() => setRevise(null)} onDone={() => { const id = revise; setRevise(null); refresh(); nav(`/view/${id}`); }} />}
     </div>
   );

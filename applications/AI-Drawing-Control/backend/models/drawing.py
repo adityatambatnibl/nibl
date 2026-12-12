@@ -21,9 +21,9 @@ confirm or deny that changes them.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, Text, func, text
+from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Index, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -83,6 +83,8 @@ class Drawing(UUIDPrimaryKey, Base):
     drawing_no: Mapped[str] = mapped_column(Text, nullable=False)
     item_code: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    # The drawing number typed by the uploader (letters and/or digits); drawing_no above is the file name.
+    drawing_number: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
 
     # Denormalised from the current revision - see module docstring.
     current_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
@@ -116,6 +118,7 @@ class DrawingRevision(UUIDPrimaryKey, Base):
     seq: Mapped[int] = mapped_column(Integer, nullable=False)          # 1, 2, 3 ... upload order
     rev_label: Mapped[str] = mapped_column(Text, nullable=False)       # as printed on the drawing
     change_note: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    rev_date: Mapped[date | None] = mapped_column(Date, nullable=True)   # revision date given by the uploader
 
     original_filename: Mapped[str] = mapped_column(Text, nullable=False)
     storage_path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)

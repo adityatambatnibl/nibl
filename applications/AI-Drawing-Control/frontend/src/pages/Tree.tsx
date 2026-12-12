@@ -143,11 +143,11 @@ export default function Tree() {
             </div>
             <div className="overflow-x-auto">
               <table className="tr-table">
-                <thead className="border-y border-line bg-brand-50/60"><tr><th className={th}>Drawing</th>{sub && <th className={`${th} tr-c-folder`}>Folder</th>}<th className={th}>Rev</th><th className={th}>Status</th><th className={`${th} tr-c-upd`}>Updated</th></tr></thead>
+                <thead className="border-y border-line bg-brand-50/60"><tr><th className={th}>Drawing</th><th className={th}>Drawing no.</th>{sub && <th className={`${th} tr-c-folder`}>Folder</th>}<th className={th}>Rev</th><th className={th}>Status</th><th className={`${th} tr-c-upd`}>Updated</th></tr></thead>
                 <tbody className="divide-y divide-divider">
                   {data?.items.map((d) => (
                     <tr key={d.id} onClick={() => nav(`/view/${d.id}`)} className="cursor-pointer hover:bg-hover">
-                      <td className={`${td} tr-name font-mono font-semibold text-ink-900`}>{d.drawing_no}</td>
+                      <td className={`${td} tr-name font-mono font-semibold text-ink-900`}>{d.drawing_no}</td><td className={`${td} font-mono`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
                       {sub && <td className={`${td} tr-c-folder text-ink-400`}>{d.folder_path.split(" › ").slice(-1)[0]}</td>}
                       <td className={`${td} font-mono`}>{revCell(d.rev_label)}</td><td className={td}><Pill s={d.status} /></td><td className={`${td} tr-c-upd whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
                     </tr>

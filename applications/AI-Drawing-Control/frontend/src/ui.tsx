@@ -5,12 +5,27 @@ import type { DcUser, DStatus, Folder } from "./api";
 export const nf = (n: number) => n.toLocaleString("en-IN");
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// The first issue of a drawing has no revision letter (stored as "0"); the first Revise makes Rev A.
+// Revision "Nil" (stored as "0") = a drawing issued without a revision letter; then A, B ... Z.
 export const isOriginal = (label?: string | null) => !label || label === "0";
-/** "Original" or "Rev A" - for sentences, titles and drop-downs. */
-export const revText = (label?: string | null) => (isOriginal(label) ? "Original" : `Rev ${label}`);
-/** Short form for the "Rev" column of tables: "—" or "A". */
-export const revCell = (label?: string | null) => (isOriginal(label) ? "—" : label);
+/** "Rev Nil" or "Rev A" - for sentences, titles and drop-downs. */
+export const revText = (label?: string | null) => (isOriginal(label) ? "Rev Nil" : `Rev ${label}`);
+/** Short form for the "Rev" column of tables: "Nil" or "A". */
+export const revCell = (label?: string | null) => (isOriginal(label) ? "Nil" : label);
+/** Choices offered on upload / revise: Nil, A ... Z. */
+export const REV_CHOICES = ["0", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+/** Order of a label: Nil 0, A 1 ... Z 26, AA 27; old numeric labels keep their number. */
+export function revValue(label?: string | null) {
+  if (isOriginal(label)) return 0;
+  const l = String(label).trim().toUpperCase();
+  if (/^\d+$/.test(l)) return Number(l);
+  if (/^[A-Z]{1,3}$/.test(l)) return [...l].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  return 0;
+}
+/** Today as yyyy-mm-dd in the computer's own time zone (for <input type="date">). */
+export function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export function fmtDate(v?: string | null, time = false) {
   if (!v) return "—";

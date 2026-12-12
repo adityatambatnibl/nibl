@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Modal, ModalError } from "./components/Modal";
 import { apiError } from "./apiClient";
 import { dc, type DcUser, type Detail } from "./api";
-import { btn, btnPrimary, input, Pill, revText, ReviewerPicker } from "./ui";
+import { btn, btnPrimary, input, Pill, REV_CHOICES, revText, revValue, ReviewerPicker, todayIso } from "./ui";
 import MailPreviewModal from "./MailPreviewModal";
 
 // Same rule as the server: A, B ... Z, AA, AB; an old numeric label n continues as letter n+1.
@@ -29,6 +29,7 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [nameOk, setNameOk] = useState(false);
+  const [revDate, setRevDate] = useState(todayIso());
 
   useEffect(() => {
     Promise.all([dc.detail(drawingId), dc.users(), dc.emailList()])
@@ -40,6 +41,9 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
   }, [drawingId]);
 
   const denies = det?.shown?.reviews?.filter((r) => r.decision === "denied") ?? [];
+  // Only letters after the current revision; the next one is pre-selected. After Z it counts on by itself (AA ...).
+  const curVal = det ? revValue(det.drawing.rev_label) : 0;
+  const later = REV_CHOICES.filter((r) => revValue(r) > curVal);
   // Same rule as the server: the drawing's name is the PDF file name (without .pdf).
   const fileBase = file ? file.name.replace(/^.*[\\/]/, "").replace(/\.pdf$/i, "").replace(/\s+/g, " ").trim() : "";
   const nameDiffers = !!(file && det && fileBase.toLowerCase() !== det.drawing.drawing_no.toLowerCase());
@@ -49,10 +53,14 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
     if (!file) return setErr("Choose the revised PDF.");
     if (!file.name.toLowerCase().endsWith(".pdf")) return setErr("Only controlled PDF copies can be uploaded.");
     if (!ids.length) return setErr("Choose at least one person to confirm the drawing.");
+    if (!revDate) return setErr("Enter the revision date.");
+    if (revDate > todayIso()) return setErr("The revision date cannot be in the future.");
     if (nameDiffers && !nameOk) return setErr(`The file name does not match ${det?.drawing.drawing_no}. Tick the confirmation if this really is its new revision.`);
     const f = new FormData();
     f.append("file", file); f.append("reviewer_ids", ids.join(","));
     if (nameDiffers && nameOk) f.append("confirm_name", "true");
+    if (later.length) f.append("rev_label", rev);
+    f.append("rev_date", revDate);
     setBusy(true);
     try { await dc.revise(drawingId, f); onDone(); }
     catch (e) { setErr(apiError(e, "Upload failed.")); }
@@ -83,6 +91,18 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
               </label>
             </div>
           )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-[12px] font-semibold text-ink-700">New revision <span className="text-danger">*</span>
+              {later.length ? (
+                <select value={rev} onChange={(e) => setRev(e.target.value)} className={`${input} mt-1`}>
+                  {later.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              ) : <div className={`${input} mt-1 font-mono`}>{rev || "?"} <span className="font-sans text-[11px] text-ink-400">(after Z it counts on automatically)</span></div>}
+            </label>
+            <label className="block text-[12px] font-semibold text-ink-700">Revision date <span className="text-danger">*</span>
+              <input type="date" value={revDate} max={todayIso()} onChange={(e) => setRevDate(e.target.value)} className={`${input} mt-1`} />
+            </label>
+          </div>
           <div>
             <p className="mb-1 text-[12px] font-semibold text-ink-700">Mail for confirmation to <b>{ids.length}</b> person{ids.length === 1 ? "" : "s"}</p>
             <ReviewerPicker all={users} selected={ids} onChange={setIds} />
@@ -98,7 +118,7 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
         <button className={btn} disabled={!det || !ids.length} onClick={() => setPreview(true)} title="See the mail and who gets it">Preview mail</button>
         <button className={btnPrimary} disabled={!det || busy} onClick={send}>{busy ? "Uploading…" : `Send Rev ${rev || ""} for confirmation`}</button>
       </div>
-      {preview && <MailPreviewModal fileName={file?.name ?? ""} drawingId={drawingId} reviewerIds={ids} onClose={() => setPreview(false)} />}
+      {preview && <MailPreviewModal fileName={file?.name ?? ""} drawingId={drawingId} reviewerIds={ids} revLabel={rev} revDate={revDate} onClose={() => setPreview(false)} />}
     </Modal>
   );
 }

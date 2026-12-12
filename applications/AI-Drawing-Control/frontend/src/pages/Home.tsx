@@ -91,7 +91,8 @@ export default function Home() {
           <table className="w-full min-w-[960px]">
             <thead className="border-b border-line bg-brand-50/60">
               <tr>
-                <th className={th}>{sortBtn("drawing_no", "Drawing no.")}</th>
+                <th className={th}>{sortBtn("drawing_no", "Drawing")}</th>
+                <th className={th}>{sortBtn("drawing_number", "Drawing no.")}</th>
                 <th className={th}>Folder</th>
                 <th className={th}>Rev</th>
                 <th className={th}>{sortBtn("status", "Status")}</th>
@@ -103,6 +104,7 @@ export default function Home() {
               {data?.items.map((d) => (
                 <tr key={d.id} className="hover:bg-hover">
                   <td className={`${td} font-mono font-semibold text-ink-900`}>{d.drawing_no}{d.awaiting_me && <span className="ml-2 rounded bg-alert-bg px-1.5 py-0.5 font-sans text-[10px] font-bold text-alert">YOUR REVIEW</span>}</td>
+                  <td className={`${td} font-mono`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
                   <td className={`${td} text-ink-400`}>{d.folder_path}</td>
                   <td className={`${td} font-mono`}>{revCell(d.rev_label)}</td>
                   <td className={td}><Pill s={d.status} /></td>

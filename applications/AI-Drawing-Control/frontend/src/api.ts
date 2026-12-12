@@ -14,7 +14,7 @@ export interface MailPreview {
 }
 export interface Folder { id: string; parent_id: string | null; name: string; direct_count: number }
 export interface DrawingRow {
-  id: string; drawing_no: string; item_code: string; description: string;
+  id: string; drawing_no: string; drawing_number: string; item_code: string; description: string;
   folder_id: string; folder_path: string; rev_label: string; revision_count: number;
   status: DStatus; updated_at: string | null; awaiting_me: boolean;
 }
@@ -26,7 +26,7 @@ export interface Review {
   reason: string | null; decided_at: string | null; notified_at: string | null; reminders_sent: number;
 }
 export interface Revision {
-  id: string; seq: number; rev_label: string; change_note: string; original_filename: string; size_bytes: number;
+  id: string; seq: number; rev_label: string; rev_date: string | null; change_note: string; original_filename: string; size_bytes: number;
   status: DStatus; review_status: DStatus; locked: boolean; uploaded_by_name: string; uploaded_at: string;
   decided_at: string | null; locked_at: string | null; locked_by_name: string | null;
   reviews?: Review[]; confirmed?: number; reviewer_total?: number;
@@ -75,7 +75,7 @@ export const dc = {
   renameFolder: (id: string, name: string) => d(api.put(`${B}/folders/${id}`, { name })),
   deleteFolder: (id: string) => d(api.delete(`${B}/folders/${id}`)),
   upload: (form: FormData) => d<{ id: string }>(api.post(B, form)),
-  mailPreview: (body: { file_name: string; drawing_id?: string; reviewer_ids: string[] }) =>
+  mailPreview: (body: { file_name: string; drawing_id?: string; reviewer_ids: string[]; rev_label?: string; drawing_number?: string; rev_date?: string }) =>
     d<MailPreview>(api.post(`${B}/mail-preview`, body)),
   revise: (id: string, form: FormData) => d<{ id: string }>(api.post(`${B}/${id}/revise`, form)),
   updateDetails: (id: string, body: { item_code: string; description: string; folder_id: string }) =>

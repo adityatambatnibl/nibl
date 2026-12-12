@@ -193,16 +193,19 @@ async def init_db() -> None:
     async with engine.connect():
         pass
 
-    await _ensure_columns()
     await create_all()
-    await _relabel_originals()
+    await _ensure_columns()
     await _seed()
 
 
 # Small, safe additions the app makes to an existing database on start-up,
 # so a new setting works without anyone having to run SQL by hand. Each one
 # is "add if missing" - running it again changes nothing.
-_ENSURE: list[str] = []
+_ENSURE: list[str] = [
+    # 12 Dec 2026: drawing number + revision date entered on upload / revise
+    "ALTER TABLE drawing.dc_drawings ADD COLUMN IF NOT EXISTS drawing_number text NOT NULL DEFAULT ''",
+    "ALTER TABLE drawing.dc_revisions ADD COLUMN IF NOT EXISTS rev_date date",
+]
 
 
 async def _ensure_columns() -> None:
@@ -216,27 +219,6 @@ async def _ensure_columns() -> None:
 
 
 
-# A drawing that was never revised shows no revision letter (decided 6 Dec 2026): the first issue is
-# stored as "0" and shown as "Original"; the first Revise makes Rev A. Drawings uploaded before that
-# rule and never revised still carry "A" - they are switched to "0" here (only those; safe to repeat).
-_RELABEL = [
-    """UPDATE {s}.dc_access_log l SET rev_label = '0' FROM {s}.dc_drawings d
-       WHERE l.drawing_id = d.id AND d.revision_count = 1 AND upper(d.current_rev_label) = 'A' AND upper(l.rev_label) = 'A'""",
-    """UPDATE {s}.dc_revisions r SET rev_label = '0' FROM {s}.dc_drawings d
-       WHERE r.drawing_id = d.id AND d.revision_count = 1 AND r.seq = 1 AND upper(r.rev_label) = 'A'""",
-    """UPDATE {s}.dc_drawings SET current_rev_label = '0' WHERE revision_count = 1 AND upper(current_rev_label) = 'A'""",
-]
-
-
-async def _relabel_originals() -> None:
-    from sqlalchemy import text
-    try:
-        async with engine.begin() as conn:          # all three together, or none
-            from models.base import SCHEMA
-            for sql in _RELABEL:
-                await conn.execute(text(sql.format(s=SCHEMA)))
-    except Exception as exc:  # noqa: BLE001 - labels only; the app still starts
-        log.warning("Could not switch never-revised drawings to 'Original': %s", exc)
 
 async def close_db() -> None:
     global engine, _sessionmaker

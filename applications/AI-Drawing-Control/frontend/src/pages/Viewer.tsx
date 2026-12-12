@@ -159,6 +159,13 @@ export default function Viewer() {
           {det.revisions.map((r) => <option key={r.id} value={r.id}>{revText(r.rev_label)}{r.locked ? " (locked)" : ""}</option>)}
         </select>
         {!det.is_admin && det.hidden_locked > 0 && <span className="text-[11px] text-ink-400">· earlier revisions are admin only</span>}
+        {(det.drawing.drawing_number || s?.rev_date) && (
+          <span className="text-[13px] text-ink-700">
+            {det.drawing.drawing_number && <>Drawing no. <b className="font-mono">{det.drawing.drawing_number}</b></>}
+            {det.drawing.drawing_number && s?.rev_date && <span className="text-ink-400"> · </span>}
+            {s?.rev_date && <>Revision date <b>{fmtDate(s.rev_date)}</b></>}
+          </span>
+        )}
         <span className="ml-auto flex gap-2">
           {det.is_admin && !det.deleted && <button className={btnPrimary} onClick={() => setRevise(true)}>Revise this drawing</button>}
           <button className={btn} onClick={download} disabled={!s}>Download</button>

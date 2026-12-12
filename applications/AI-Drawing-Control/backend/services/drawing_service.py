@@ -24,7 +24,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import and_, func, or_, select, update
@@ -327,9 +327,10 @@ async def delete_folder(folder_id: str, user: User) -> None:
 #  Register: search, counts
 # ───────────────────────────────────────────────────────────────────────────
 
-SEARCH_FIELDS = {"all", "item", "desc", "dwg"}
+SEARCH_FIELDS = {"all", "item", "desc", "dwg", "num"}
 SORTS = {
     "drawing_no": Drawing.drawing_no,
+    "drawing_number": Drawing.drawing_number,
     "item_code": Drawing.item_code,
     "description": Drawing.description,
     "status": Drawing.status,
@@ -351,9 +352,10 @@ def _search_filter(q: str, field: str):
         col = func.lower(Drawing.description)
     elif field == "dwg":
         col = func.lower(Drawing.drawing_no)
+    elif field == "num":
+        col = func.lower(Drawing.drawing_number)
     else:
-        # Same expression as the trigram index in database/connection.py.
-        col = func.lower(Drawing.drawing_no + " " + Drawing.item_code + " " + Drawing.description)
+        col = func.lower(Drawing.drawing_no + " " + Drawing.drawing_number + " " + Drawing.item_code + " " + Drawing.description)
     return and_(*[col.like(_like(t), escape="\\") for t in terms])
 
 
@@ -427,6 +429,7 @@ def _drawing_row(d: Drawing, fm: FolderMap, awaiting_me: bool = False) -> dict:
     return {
         "id": str(d.id),
         "drawing_no": d.drawing_no,
+        "drawing_number": d.drawing_number or "",
         "item_code": d.item_code,
         "description": d.description,
         "folder_id": str(d.folder_id),
@@ -531,6 +534,7 @@ def _revision_out(rv: DrawingRevision, reviews: list[DrawingReview] | None = Non
         "id": str(rv.id),
         "seq": rv.seq,
         "rev_label": rv.rev_label,
+        "rev_date": rv.rev_date.isoformat() if rv.rev_date else None,
         "change_note": rv.change_note,
         "original_filename": rv.original_filename,
         "size_bytes": rv.size_bytes,
@@ -774,7 +778,7 @@ async def _resolve_reviewers(reviewer_ids: list[str]) -> list[User]:
 
 async def _store_revision(
     d: Drawing, fm: FolderMap, content: bytes, filename: str, rev_label: str, change_note: str,
-    reviewers: list[User], user: User,
+    reviewers: list[User], user: User, rev_date: date | None = None,
 ) -> DrawingRevision:
     seq = int((await db().execute(
         select(func.coalesce(func.max(DrawingRevision.seq), 0)).where(DrawingRevision.drawing_id == d.id)
@@ -792,6 +796,7 @@ async def _store_revision(
         drawing_id=d.id,
         seq=seq,
         rev_label=rev_label,
+        rev_date=rev_date,
         change_note=change_note,
         original_filename=filename,
         storage_path=key,
@@ -842,13 +847,65 @@ def _name_from_file(filename: str) -> str:
     return name[:MAX_NAME]
 
 
-FIRST_REV = "0"          # the first issue has no revision letter; the first Revise makes Rev A (decided 6 Dec 2026)
+FIRST_REV = "0"          # "Nil": a drawing issued without a revision letter (shown as "Nil")
+REV_CHOICES = [FIRST_REV] + [chr(65 + i) for i in range(26)]      # Nil, A ... Z (picked on upload / revise)
 
 
 def rev_text(label: str | None) -> str:
-    """How a revision is written for people: "Original" for the first issue, otherwise "Rev A", "Rev B" ..."""
+    """How a revision is written for people: "Rev Nil", "Rev A", "Rev B" ..."""
     lab = (label or "").strip()
-    return "Original" if lab in ("", FIRST_REV) else f"Rev {lab}"
+    return "Rev Nil" if lab in ("", FIRST_REV) else f"Rev {lab}"
+
+
+def rev_value(label: str | None) -> int:
+    """Order of a revision: Nil = 0, A = 1 ... Z = 26, AA = 27; old numeric labels keep their number."""
+    lab = (label or "").strip()
+    if lab in ("", FIRST_REV):
+        return 0
+    if re.fullmatch(r"\d+", lab):
+        return int(lab)
+    if re.fullmatch(r"[A-Za-z]{1,3}", lab):
+        return _letters_value(lab)
+    return 0
+
+
+def _clean_rev(label: str | None) -> str:
+    lab = (label or "").strip().upper()
+    if lab in ("NIL", "0", "-"):
+        lab = FIRST_REV
+    if lab not in REV_CHOICES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose the revision: Nil, or a letter A to Z.")
+    return lab
+
+
+def _clean_drawing_number(value: str | None) -> str:
+    text = _clean(value, "Drawing number", max_len=60)
+    if re.search(r"[\x00-\x1f<>]", text):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Drawing number: use letters, numbers and - / . _ only.")
+    return text
+
+
+def _today_local() -> date:
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(getattr(settings, "APP_TIMEZONE", "Asia/Kolkata"))).date()
+    except Exception:  # noqa: BLE001
+        return (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
+
+
+def _clean_rev_date(value: str | None) -> date:
+    raw = (value or "").strip()
+    if not raw:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Enter the revision date.")
+    try:
+        d = date.fromisoformat(raw[:10])
+    except ValueError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The revision date is not a valid date.")
+    if d > _today_local():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The revision date cannot be in the future.")
+    if d.year < 1950:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The revision date is too far in the past.")
+    return d
 
 
 def rev_letters(n: int) -> str:
@@ -898,7 +955,8 @@ async def next_rev_unique(d: Drawing) -> tuple[int, str]:
     return seq, label
 
 
-async def mail_preview(user: User, file_name: str, drawing_id: str | None, reviewer_ids: list[str] | None) -> dict:
+async def mail_preview(user: User, file_name: str, drawing_id: str | None, reviewer_ids: list[str] | None,
+                       rev_label: str = "", drawing_number: str = "", rev_date: str = "") -> dict:
     """What the confirmation mail will look like, and who gets it - nothing is saved or sent."""
     from types import SimpleNamespace
     from services import drawing_email_service as M
@@ -906,15 +964,22 @@ async def mail_preview(user: User, file_name: str, drawing_id: str | None, revie
     recipients = await _recipients(reviewer_ids)
     if drawing_id:
         d = await _drawing_or_404(repo.as_uuid(drawing_id))
-        _seq, rev_label = await next_rev_unique(d)
+        _seq, auto_label = await next_rev_unique(d)
+        rev_label = (rev_label or "").strip().upper() or auto_label
+        drawing_number = d.drawing_number
         fname = (file_name or "").strip()
         change_note = f"New version uploaded ({fname})" if fname else "New version uploaded"
         revised, name, did = True, d.drawing_no, d.id
     else:
         name = _name_from_file(file_name or "") if (file_name or "").strip() else "DRAWING-NAME"
-        rev_label, change_note, revised, did = FIRST_REV, "First issue", False, "preview"
-    fake_d = SimpleNamespace(id=did, drawing_no=name)
-    fake_rv = SimpleNamespace(rev_label=rev_label, change_note=change_note,
+        rev_label = (rev_label or "").strip().upper() or FIRST_REV
+        change_note, revised, did = "First issue", False, "preview"
+    try:
+        rdate = date.fromisoformat((rev_date or "")[:10]) if rev_date else None
+    except ValueError:
+        rdate = None
+    fake_d = SimpleNamespace(id=did, drawing_no=name, drawing_number=(drawing_number or "").strip())
+    fake_rv = SimpleNamespace(rev_label=rev_label, change_note=change_note, rev_date=rdate,
                               uploaded_by_name=user.name, uploaded_at=now())
     first = recipients[0]
     subject, html = M.review_mail(fake_d, fake_rv, first.name, revised)
@@ -927,8 +992,14 @@ async def mail_preview(user: User, file_name: str, drawing_id: str | None, revie
     }
 
 
-async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids: list[str] | None = None) -> Drawing:
-    """New drawing: PDF + folder. Name = file name. Released at once; mail to the selected people."""
+async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids: list[str] | None = None,
+                     drawing_number: str | None = None, rev_label: str | None = None,
+                     rev_date: str | None = None) -> Drawing:
+    """New drawing: PDF + folder + drawing number + revision (Nil, A ... Z) + revision date.
+    Name = file name. Released at once; mail to the selected people."""
+    number = _clean_drawing_number(drawing_number)
+    rev_label = _clean_rev(rev_label)
+    rdate = _clean_rev_date(rev_date)
     folder = await _folder_or_404(folder_id)
     content, filename = await _read_pdf(file)
     drawing_no = _name_from_file(filename)
@@ -945,9 +1016,9 @@ async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids:
             f'Drawing "{drawing_no}" already exists. To upload a new version, open it and use Revise.',
         )
     reviewers = await _recipients(reviewer_ids)
-    rev_label = FIRST_REV
 
-    d = Drawing(folder_id=folder.id, drawing_no=drawing_no, item_code="", description="", created_by=user.name)
+    d = Drawing(folder_id=folder.id, drawing_no=drawing_no, drawing_number=number, item_code="", description="",
+                created_by=user.name)
     try:
         async with repo.savepoint():
             await repo.add(d)
@@ -957,22 +1028,26 @@ async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids:
             f'Drawing "{drawing_no}" already exists. To upload a new version, open it and use Revise.',
         )
     fm = await folder_map()
-    rv = await _store_revision(d, fm, content, filename, rev_label, "First issue", reviewers, user)
+    rv = await _store_revision(d, fm, content, filename, rev_label, "First issue", reviewers, user, rdate)
 
     await audit_service.log("dc_drawing_uploaded", user, "drawing", str(d.id), d.drawing_no,
-                            after={"rev": rev_label, "folder": fm.path_str(d.folder_id),
+                            after={"drawing_number": number, "rev": rev_label, "rev_date": rdate.isoformat(),
+                                   "folder": fm.path_str(d.folder_id),
                                    "reviewers": [u.name for u in reviewers]},
                             note=filename)
     await notification_service.notify(
         [u.id for u in reviewers], "New drawing to review",
-        f"{d.drawing_no} Rev {rev_label}. Please confirm or deny.", f"/view/{d.id}", skip=user.id)
+        f"{d.drawing_no} {rev_text(rev_label)}. Please confirm or deny.", f"/view/{d.id}", skip=user.id)
     _queue_review_mails(rv.id, revised=False)
     return d
 
 
 async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: list[str] | None = None,
-                 confirm_name: bool = False) -> Drawing:
-    """New revision: PDF only; the label counts on. Released at once; mail to the selected people."""
+                 confirm_name: bool = False, rev_label: str | None = None, rev_date: str | None = None) -> Drawing:
+    """New revision: PDF + revision (a letter after the current one; empty = the next letter) + revision date.
+    Released at once; mail to the selected people."""
+    rdate = _clean_rev_date(rev_date)
+    chosen = (rev_label or "").strip()
     d = (await db().execute(select(Drawing).where(Drawing.id == repo.as_uuid(drawing_id)).with_for_update())).scalar_one_or_none()
     if not d:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Drawing not found.")
@@ -988,7 +1063,21 @@ async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: li
         )
     reviewers = await _recipients(reviewer_ids)
 
-    _seq, rev_label = await next_rev_unique(d)
+    _seq, auto_label = await next_rev_unique(d)
+    if chosen:
+        rev_label = _clean_rev(chosen)
+        if rev_value(rev_label) <= rev_value(d.current_rev_label):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"The new revision must come after {rev_text(d.current_rev_label)}. Next is {rev_text(auto_label)}.",
+            )
+        taken = set((await db().execute(
+            select(func.lower(DrawingRevision.rev_label)).where(DrawingRevision.drawing_id == d.id)
+        )).scalars().all())
+        if rev_label.lower() in taken:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"{rev_text(rev_label)} already exists for this drawing.")
+    else:
+        rev_label = auto_label
     change_note = f"New version uploaded ({filename})"
 
     # Lock the revision being replaced, and stop its open reviews.
@@ -1004,14 +1093,14 @@ async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: li
         )
 
     fm = await folder_map()
-    rv = await _store_revision(d, fm, content, filename, rev_label, change_note, reviewers, user)
+    rv = await _store_revision(d, fm, content, filename, rev_label, change_note, reviewers, user, rdate)
     await audit_service.log("dc_drawing_revised", user, "drawing", str(d.id), d.drawing_no,
                             before={"rev": old.rev_label if old else None, "status": old.status if old else None},
-                            after={"rev": rev_label, "reviewers": [u.name for u in reviewers]},
+                            after={"rev": rev_label, "rev_date": rdate.isoformat(), "reviewers": [u.name for u in reviewers]},
                             note=change_note)
     await notification_service.notify(
         [u.id for u in reviewers], "Revised drawing to review",
-        f"{d.drawing_no} Rev {rev_label}", f"/view/{d.id}", skip=user.id)
+        f"{d.drawing_no} {rev_text(rev_label)}", f"/view/{d.id}", skip=user.id)
     _queue_review_mails(rv.id, revised=True)
     return d
 
@@ -1151,7 +1240,7 @@ async def resend_requests(revision_id: str, user: User) -> int:
     ))
     from services import drawing_email_service
     after_commit(lambda: drawing_email_service.send_reminders(revision_id=rv.id, force=True))
-    await audit_service.log("dc_reminder_sent", user, "drawing", str(rv.drawing_id), f"Rev {rv.rev_label}",
+    await audit_service.log("dc_reminder_sent", user, "drawing", str(rv.drawing_id), rev_text(rv.rev_label),
                             note=f"{pending} {'person' if pending == 1 else 'people'}")
     return pending
 

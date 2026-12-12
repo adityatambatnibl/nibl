@@ -15,7 +15,7 @@ shows the current revision of every drawing.
 Rules (business owner, 12 Oct 2026):
   * drawing name = file name without ".pdf"; sub-folders = Product Tree
     (a PDF put directly in drawings/ is moved into drawings/Unsorted/)
-  * new name                   -> new drawing, Original (no revision letter), APPROVED (no confirm / deny, no mail)
+  * new name                   -> new drawing, Rev Nil, APPROVED (no confirm / deny, no mail)
   * existing drawing, the file
     in its folder was replaced -> new revision, APPROVED; the previous one is LOCKED
   * content already known      -> nothing (e.g. the copy the app itself wrote)

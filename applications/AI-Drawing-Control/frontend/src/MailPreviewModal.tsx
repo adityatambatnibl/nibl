@@ -46,8 +46,9 @@ function MailFrame({ html }: { html: string }) {
   );
 }
 
-export default function MailPreviewModal({ fileName, drawingId, reviewerIds, onClose }: {
+export default function MailPreviewModal({ fileName, drawingId, reviewerIds, onClose, revLabel = "", drawingNumber = "", revDate = "" }: {
   fileName: string; drawingId?: string; reviewerIds: string[]; onClose: () => void;
+  revLabel?: string; drawingNumber?: string; revDate?: string;
 }) {
   const [p, setP] = useState<MailPreview | null>(null);
   const [err, setErr] = useState("");
@@ -55,10 +56,10 @@ export default function MailPreviewModal({ fileName, drawingId, reviewerIds, onC
   useEffect(() => { close.current = onClose; }, [onClose]);
 
   useEffect(() => {
-    dc.mailPreview({ file_name: fileName, drawing_id: drawingId, reviewer_ids: reviewerIds })
+    dc.mailPreview({ file_name: fileName, drawing_id: drawingId, reviewer_ids: reviewerIds, rev_label: revLabel, drawing_number: drawingNumber, rev_date: revDate })
       .then(setP)
       .catch((e) => setErr(apiError(e, "Could not build the preview.")));
-  }, [fileName, drawingId, reviewerIds]);
+  }, [fileName, drawingId, reviewerIds, revLabel, drawingNumber, revDate]);
 
   // Escape closes only this panel (capture phase, so a dialog underneath stays open).
   useEffect(() => {

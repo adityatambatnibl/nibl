@@ -275,10 +275,15 @@ async def upload(
     file: UploadFile = File(...),
     folder_id: str = Form(...),
     reviewer_ids: str = Form(""),
+    drawing_number: str = Form(""),
+    rev_label: str = Form(""),
+    rev_date: str = Form(""),
     user: User = Depends(dc_admin),
 ):
-    """New drawing: PDF + folder (+ who gets the mail). The drawing's name is the file name."""
-    d = await _with_upload_cleanup(svc.upload_new(file, folder_id, user, _ids(reviewer_ids)))
+    """New drawing: PDF + folder + drawing number + revision (Nil, A-Z) + revision date (+ who gets the mail).
+    The drawing's name is the file name."""
+    d = await _with_upload_cleanup(svc.upload_new(file, folder_id, user, _ids(reviewer_ids),
+                                                  drawing_number, rev_label, rev_date))
     return {"id": str(d.id), "drawing_no": d.drawing_no}
 
 
@@ -303,12 +308,16 @@ class MailPreviewIn(BaseModel):
     file_name: str = ""
     drawing_id: str | None = None          # set = revise, empty = new drawing
     reviewer_ids: list[str] = []
+    rev_label: str = ""
+    drawing_number: str = ""
+    rev_date: str = ""
 
 
 @router.post("/mail-preview")
 async def mail_preview(data: MailPreviewIn, user: User = Depends(dc_admin)):
     """Admin: see the confirmation mail and its recipients before uploading. Nothing is sent."""
-    return await svc.mail_preview(user, data.file_name, data.drawing_id, data.reviewer_ids or None)
+    return await svc.mail_preview(user, data.file_name, data.drawing_id, data.reviewer_ids or None,
+                                  data.rev_label, data.drawing_number, data.rev_date)
 
 
 @router.post("/{drawing_id}/revise")
@@ -317,10 +326,13 @@ async def revise(
     file: UploadFile = File(...),
     reviewer_ids: str = Form(""),
     confirm_name: bool = Form(False),
+    rev_label: str = Form(""),
+    rev_date: str = Form(""),
     user: User = Depends(dc_admin),
 ):
-    """New revision: PDF (+ who gets the mail). The revision number is counted on automatically."""
-    d = await _with_upload_cleanup(svc.revise(drawing_id, file, user, _ids(reviewer_ids), confirm_name))
+    """New revision: PDF + revision (empty = next letter) + revision date (+ who gets the mail)."""
+    d = await _with_upload_cleanup(svc.revise(drawing_id, file, user, _ids(reviewer_ids), confirm_name,
+                                              rev_label, rev_date))
     return {"id": str(d.id), "rev_label": d.current_rev_label}
 
 

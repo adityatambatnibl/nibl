@@ -53,14 +53,16 @@ async def _load(revision_id: uuid.UUID) -> tuple[DrawingRevision, Drawing] | tup
 
 
 def rev_text(label) -> str:
-    """"Original" for the first issue (label 0), otherwise "Rev A" ... (same rule as drawing_service.rev_text)."""
+    """Rev Nil for a drawing issued without a letter (label 0), otherwise Rev A ... (same rule as drawing_service.rev_text)."""
     lab = (label or "").strip()
-    return "Original" if lab in ("", "0") else f"Rev {lab}"
+    return "Rev Nil" if lab in ("", "0") else f"Rev {lab}"
 
 def _facts(d: Drawing, rv: DrawingRevision) -> str:
     return E.table([
         ("Drawing", E.esc(d.drawing_no)),
+        *([("Drawing number", E.esc(getattr(d, "drawing_number", "") or ""))] if getattr(d, "drawing_number", "") else []),
         ("Revision", E.esc(rev_text(rv.rev_label))),
+        *([("Revision date", rv.rev_date.strftime("%d-%b-%Y"))] if getattr(rv, "rev_date", None) else []),
         ("What changed", E.esc(rv.change_note)),
         ("Uploaded by", f"{E.esc(rv.uploaded_by_name)} on {E.fmt_date(rv.uploaded_at)}"),
     ])
