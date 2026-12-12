@@ -234,6 +234,8 @@ async def revision_file(revision_id: str, request: Request, download: bool = Fal
     name = (rv.original_filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip() or (f"{d.drawing_no}.pdf" if rv.rev_label in ("", svc.FIRST_REV) else f"{d.drawing_no}_Rev_{rv.rev_label}.pdf")
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
+    if rv.locked:
+        name = f"OBSOLETE - {name}"
     disposition = "attachment" if download else "inline"
     return Response(
         content,

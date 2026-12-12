@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import re
 import uuid
@@ -50,6 +51,7 @@ from utils.constants import MAX_UPLOAD_BYTES
 
 AUDIT_TYPES = ("drawing", "drawing_folder", "drawing_access")
 MAX_NAME = 120
+log = logging.getLogger("drawing")
 
 
 def now() -> datetime:
@@ -1245,12 +1247,39 @@ async def resend_requests(revision_id: str, user: User) -> int:
 #  Files + access log
 # ───────────────────────────────────────────────────────────────────────────
 
+async def _obsolete_copy(content: bytes, rv: DrawingRevision) -> bytes:
+    """A locked (superseded) revision is always shown / downloaded with the OBSOLETE watermark (12 Dec 2026).
+    The stored file is not changed."""
+    newer = await repo.find_one(
+        select(DrawingRevision).where(DrawingRevision.drawing_id == rv.drawing_id, DrawingRevision.seq > rv.seq)
+        .order_by(DrawingRevision.seq.asc()).limit(1)
+    )
+    when = (rv.locked_at or (newer.uploaded_at if newer else None))
+    note = "OBSOLETE - superseded"
+    if newer:
+        note += f" by {rev_text(newer.rev_label)}"
+    if when:
+        note += f" on {when.astimezone(timezone(timedelta(hours=5, minutes=30))):%d-%b-%Y}"
+    note += ". For reference only, not for production."
+    from services import watermark
+    try:
+        return await asyncio.to_thread(watermark.obsolete, content, note)
+    except Exception as exc:  # noqa: BLE001
+        # A PDF that cannot be stamped (damaged / password protected) is NOT handed out unmarked.
+        log.warning("OBSOLETE watermark failed for revision %s: %s", rv.id, exc)
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "This old revision could not be marked OBSOLETE, so it is not shown. "
+                            "Ask the drawing administrator (the original file is kept).")
+
+
 async def open_file(revision_id: str, user: User, action: str, ip: str | None) -> tuple[bytes, DrawingRevision, Drawing]:
     rv = await _revision_or_404(revision_id, user)
     d = await _drawing_or_404(rv.drawing_id)
     if d.status == DrawingStatus.DELETED and not is_dc_admin(user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Revision not found.")
     content = await storage_service.download(rv.storage_path)
+    if rv.locked:
+        content = await _obsolete_copy(content, rv)
     await repo.add(DrawingAccessLog(
         drawing_id=d.id, revision_id=rv.id, drawing_no=d.drawing_no, rev_label=rv.rev_label,
         user_id=str(user.id), user_name=user.name, action=action, ip=ip,

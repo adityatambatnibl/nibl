@@ -93,7 +93,12 @@ export default function Viewer() {
     let obj = "";
     setUrl("");
     dc.file(shownId).then((r) => { obj = URL.createObjectURL(r.data as Blob); setUrl(obj); })
-      .catch(() => setErr("The PDF could not be loaded from the server."));
+      .catch(async (e) => {
+        // The file is requested as a blob, so the server's reason arrives as a blob too - show it.
+        let m = "The PDF could not be loaded from the server.";
+        try { const b = e?.response?.data; if (b instanceof Blob) { const j = JSON.parse(await b.text()); if (j?.detail) m = String(j.detail); } } catch { /* keep the general message */ }
+        setErr(m);
+      });
     return () => { if (obj) URL.revokeObjectURL(obj); };
   }, [shownId]);
 
