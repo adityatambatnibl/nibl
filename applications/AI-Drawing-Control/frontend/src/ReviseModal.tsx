@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Modal, ModalError } from "./components/Modal";
 import { apiError } from "./apiClient";
 import { dc, type DcUser, type Detail } from "./api";
-import { btn, btnPrimary, input, Pill, REV_CHOICES, revText, revValue, ReviewerPicker, todayIso } from "./ui";
+import { btn, btnPrimary, input, Pill, REV_CHOICES, revText, ReviewerPicker, todayIso } from "./ui";
 import MailPreviewModal from "./MailPreviewModal";
 
 // Same rule as the server: A, B ... Z, AA, AB; an old numeric label n continues as letter n+1.
@@ -35,15 +35,21 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
     Promise.all([dc.detail(drawingId), dc.users(), dc.emailList()])
       .then(([d, u, list]) => {
         setDet(d); setUsers(u.filter((x) => x.is_active)); setIds(list.map((x) => x.id));
-        setRev(nextLabel(d.drawing.rev_label));
+        // Pre-select the next letter; if this drawing already used it, the first unused one after it.
+        const usedNow = new Set(d.revisions.map((r) => (r.rev_label || "0").toUpperCase()));
+        const nxt = nextLabel(d.drawing.rev_label);
+        const start = Math.max(0, REV_CHOICES.indexOf(nxt));
+        const free = [...REV_CHOICES.slice(start), ...REV_CHOICES.slice(0, start)].find((r) => !usedNow.has(r));
+        setRev(REV_CHOICES.includes(nxt) ? (free ?? nxt) : nxt);
       })
       .catch((e) => setErr(apiError(e, "Could not load the drawing.")));
   }, [drawingId]);
 
   const denies = det?.shown?.reviews?.filter((r) => r.decision === "denied") ?? [];
-  // Only letters after the current revision; the next one is pre-selected. After Z it counts on by itself (AA ...).
-  const curVal = det ? revValue(det.drawing.rev_label) : 0;
-  const later = REV_CHOICES.filter((r) => revValue(r) > curVal);
+  // Any of Nil, A ... Z can be chosen; the next letter is pre-selected; letters this drawing already used are greyed out.
+  const used = new Set((det?.revisions ?? []).map((r) => (r.rev_label || "0").toUpperCase()));
+  const choices = rev && !REV_CHOICES.includes(rev) ? [...REV_CHOICES, rev] : REV_CHOICES;   // after Z: AA ...
+  const later = choices;
   // Same rule as the server: the drawing's name is the PDF file name (without .pdf).
   const fileBase = file ? file.name.replace(/^.*[\\/]/, "").replace(/\.pdf$/i, "").replace(/\s+/g, " ").trim() : "";
   const nameDiffers = !!(file && det && fileBase.toLowerCase() !== det.drawing.drawing_no.toLowerCase());
@@ -53,6 +59,7 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
     if (!file) return setErr("Choose the revised PDF.");
     if (!file.name.toLowerCase().endsWith(".pdf")) return setErr("Only controlled PDF copies can be uploaded.");
     if (!ids.length) return setErr("Choose at least one person to confirm the drawing.");
+    if (used.has(rev)) return setErr(`${revText(rev)} is already used for this drawing. Choose another revision.`);
     if (!revDate) return setErr("Enter the revision date.");
     if (revDate > todayIso()) return setErr("The revision date cannot be in the future.");
     if (nameDiffers && !nameOk) return setErr(`The file name does not match ${det?.drawing.drawing_no}. Tick the confirmation if this really is its new revision.`);
@@ -95,7 +102,7 @@ export default function ReviseModal({ drawingId, onClose, onDone }: { drawingId:
             <label className="block text-[12px] font-semibold text-ink-700">New revision <span className="text-danger">*</span>
               {later.length ? (
                 <select value={rev} onChange={(e) => setRev(e.target.value)} className={`${input} mt-1`}>
-                  {later.map((r) => <option key={r} value={r}>{r}</option>)}
+                  {later.map((r) => <option key={r} value={r} disabled={used.has(r)}>{r === "0" ? "Nil" : r}{used.has(r) ? " (already used)" : ""}</option>)}
                 </select>
               ) : <div className={`${input} mt-1 font-mono`}>{rev || "?"} <span className="font-sans text-[11px] text-ink-400">(after Z it counts on automatically)</span></div>}
             </label>

@@ -381,12 +381,22 @@ async def _seed() -> None:
     """Starting product tree (top level from the R&D sketch), only when the tree is empty; trigram search index."""
     from sqlalchemy import text
     async with engine.begin() as conn:
-        await conn.execute(text(
+        res = await conn.execute(text(
             "insert into drawing.dc_folders (id, name, created_by) "
             "select gen_random_uuid(), v.name, 'system' "
             "from (values ('GBD'), ('NBD'), ('Outsourced')) as v(name) "
             "where not exists (select 1 from drawing.dc_folders)"
         ))
+    # The starting folders also get their directory in data/drawings - without it the Sync button
+    # treats them as "removed in the library folder" and deletes them again.
+    if res.rowcount:
+        try:
+            from services import storage_service
+            from services.drawing_service import LIBRARY
+            for name in ("GBD", "NBD", "Outsourced"):
+                await storage_service.ensure_dir(f"{LIBRARY}/{name}")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Starting folders: could not create their directories: %s", exc)
     try:
         async with engine.begin() as conn:
             await conn.execute(text("create extension if not exists pg_trgm"))

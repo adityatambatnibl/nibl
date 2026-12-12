@@ -73,7 +73,10 @@ function UploadInner() {
         <div className={`${card} space-y-4 p-5`}>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block text-[12px] font-semibold text-ink-700">Folder<div className="mt-1"><FolderSelect folders={folders} value={folder} onChange={setFolder} /></div></label>
-            <label className="block text-[12px] font-semibold text-ink-700">PDF file (controlled copy)<input type="file" accept=".pdf,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`${input} mt-1`} /></label>
+            <label className="block text-[12px] font-semibold text-ink-700">PDF file (controlled copy)
+              <input type="file" accept=".pdf,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="sr-only" />
+              <span className={`${input} mt-1 flex cursor-pointer items-center font-normal`}>{file ? file.name : "Choose File"}</span>
+            </label>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             <label className="block text-[12px] font-semibold text-ink-700">Drawing number <span className="text-danger">*</span>
@@ -88,19 +91,11 @@ function UploadInner() {
               <input type="date" value={revDate} max={todayIso()} onChange={(e) => setRevDate(e.target.value)} className={`${input} mt-1`} />
             </label>
           </div>
-          <div className="rounded-lg border border-line bg-page px-3 py-2 text-[13px] text-ink-700">
-            Drawing name: <b className="font-mono">{name || "— taken from the PDF file name —"}</b>
-            <span className="text-ink-400"> · Rev {rev === "0" ? "Nil" : rev} · released at once</span>
-          </div>
           <div>
             <p className="mb-1 text-[12px] font-semibold text-ink-700">Mail for confirmation to <b>{ids.length}</b> person{ids.length === 1 ? "" : "s"}</p>
             <ReviewerPicker all={users} selected={ids} onChange={setIds} />
             <p className="mt-1 text-[11px] text-ink-400">Starts with everyone on the Email List. They confirm, or deny with a reason; reminders stop once they answer.</p>
           </div>
-          <p className="text-[11px] text-ink-400">
-            Drawings can also be copied straight into the <b>data\drawings</b> folder on the server
-            (sub-folders = product tree). They appear here, released, the next time the drawing list is refreshed.
-          </p>
           <div className="flex justify-end gap-2 border-t border-divider pt-4">
             <button className={btn} onClick={() => nav("/")}>Cancel</button>
             <button className={btn} disabled={!ids.length || !file} onClick={() => setPreview(true)} title={file ? "See the mail and who gets it" : "Choose the PDF first"}>Preview mail</button>

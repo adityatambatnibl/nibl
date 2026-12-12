@@ -1044,7 +1044,7 @@ async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids:
 
 async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: list[str] | None = None,
                  confirm_name: bool = False, rev_label: str | None = None, rev_date: str | None = None) -> Drawing:
-    """New revision: PDF + revision (a letter after the current one; empty = the next letter) + revision date.
+    """New revision: PDF + revision (Nil or A-Z not used yet by this drawing; empty = the next letter) + revision date.
     Released at once; mail to the selected people."""
     rdate = _clean_rev_date(rev_date)
     chosen = (rev_label or "").strip()
@@ -1065,12 +1065,8 @@ async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: li
 
     _seq, auto_label = await next_rev_unique(d)
     if chosen:
+        # Any of Nil, A ... Z may be chosen (decided 12 Dec 2026), as long as this drawing has not used it yet.
         rev_label = _clean_rev(chosen)
-        if rev_value(rev_label) <= rev_value(d.current_rev_label):
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                f"The new revision must come after {rev_text(d.current_rev_label)}. Next is {rev_text(auto_label)}.",
-            )
         taken = set((await db().execute(
             select(func.lower(DrawingRevision.rev_label)).where(DrawingRevision.drawing_id == d.id)
         )).scalars().all())
