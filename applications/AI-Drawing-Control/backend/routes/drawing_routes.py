@@ -306,6 +306,18 @@ async def update_details(drawing_id: str, data: DetailsIn, user: User = Depends(
     return {"id": str(d.id)}
 
 
+class InfoIn(BaseModel):
+    drawing_number: str | None = Field(default=None, max_length=200)
+    revision_id: str | None = None
+    rev_date: str | None = Field(default=None, max_length=20)
+
+
+@router.put("/{drawing_id}/info")
+async def edit_info(drawing_id: str, data: InfoIn, user: User = Depends(dc_admin)):
+    """Admin: correct the drawing number and/or a revision's date (the pencil on the drawing page)."""
+    return await svc.edit_info(drawing_id, user, data.drawing_number, data.revision_id, data.rev_date)
+
+
 class MailPreviewIn(BaseModel):
     file_name: str = ""
     drawing_id: str | None = None          # set = revise, empty = new drawing

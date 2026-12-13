@@ -1123,6 +1123,37 @@ async def update_details(drawing_id: str, item_code: str, description: str, fold
     return d
 
 
+async def edit_info(drawing_id: str, user: User, drawing_number: str | None = None,
+                    revision_id: str | None = None, rev_date: str | None = None) -> dict:
+    """Admin pencil on the drawing page (12 Dec 2026): correct the drawing number and/or the revision
+    date of one revision. The revision letter and the file name are not editable here. Logged."""
+    d = await _drawing_or_404(drawing_id)
+    _not_deleted(d)
+    before, after = {}, {}
+    if drawing_number is not None:
+        number = _clean_drawing_number(drawing_number)
+        if number != (d.drawing_number or ""):
+            before["drawing_number"], after["drawing_number"] = d.drawing_number or "", number
+            d.drawing_number = number
+    if rev_date is not None:
+        rv = await repo.get(DrawingRevision, repo.as_uuid(revision_id)) if revision_id else None
+        if rv is None or rv.drawing_id != d.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Revision not found.")
+        new_date = _clean_rev_date(rev_date)
+        if new_date != rv.rev_date:
+            before["rev_date"] = rv.rev_date.isoformat() if rv.rev_date else None
+            after["rev_date"] = new_date.isoformat()
+            before["rev"] = after["rev"] = rv.rev_label
+            rv.rev_date = new_date
+    if not after:
+        return {"changed": False, "message": "Nothing changed."}
+    d.updated_at = now()
+    await repo.touch()
+    await audit_service.log("dc_drawing_edited", user, "drawing", str(d.id), d.drawing_no, before=before, after=after,
+                            note="Edited on the drawing page")
+    return {"changed": True, "message": "Saved."}
+
+
 # ───────────────────────────────────────────────────────────────────────────
 #  Confirm / Deny
 # ───────────────────────────────────────────────────────────────────────────

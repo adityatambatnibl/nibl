@@ -78,6 +78,8 @@ export const dc = {
   mailPreview: (body: { file_name: string; drawing_id?: string; reviewer_ids: string[]; rev_label?: string; drawing_number?: string; rev_date?: string }) =>
     d<MailPreview>(api.post(`${B}/mail-preview`, body)),
   revise: (id: string, form: FormData) => d<{ id: string }>(api.post(`${B}/${id}/revise`, form)),
+  editInfo: (id: string, body: { drawing_number?: string; revision_id?: string; rev_date?: string }) =>
+    d<{ changed: boolean; message: string }>(api.put(`${B}/${id}/info`, body)),
   updateDetails: (id: string, body: { item_code: string; description: string; folder_id: string }) =>
     d(api.put(`${B}/${id}`, body)),
   remove: (id: string, reason: string) => d(api.post(`${B}/${id}/delete`, { reason })),

@@ -5,7 +5,7 @@ import { apiError } from "../apiClient";
 import { dc, type Detail } from "../api";
 import { useDc } from "../DrawingLayout";
 import ReviseModal from "../ReviseModal";
-import { btn, btnDanger, btnPrimary, card, ErrorLine, field, fmtDate, input, isOriginal, Pill, revText } from "../ui";
+import { btn, btnDanger, btnPrimary, card, ErrorLine, field, fmtDate, input, isOriginal, Pill, revText, todayIso } from "../ui";
 
 /* The drawing on screen, with a small expand button in its top-right corner (full screen; Esc to leave). */
 function PdfPane({ url, title }: { url: string; title: string }) {
@@ -76,6 +76,9 @@ export default function Viewer() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [eNumber, setENumber] = useState("");
+  const [eDate, setEDate] = useState("");
   const [revise, setRevise] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [delReason, setDelReason] = useState("");
@@ -127,6 +130,19 @@ export default function Viewer() {
     finally { setBusy(false); }
   }
 
+  async function saveInfo() {
+    if (!eNumber.trim()) return setErr("Enter the drawing number.");
+    if (eDate && eDate > todayIso()) return setErr("The revision date cannot be in the future.");
+    setBusy(true); setErr("");
+    try {
+      const body: { drawing_number: string; revision_id?: string; rev_date?: string } = { drawing_number: eNumber.trim() };
+      if (eDate && s) { body.revision_id = s.id; body.rev_date = eDate; }
+      const r = await dc.editInfo(id, body);
+      setEditing(false); setMsg(r.changed ? "Drawing number / revision date saved." : "Nothing changed."); load(); refresh();
+    } catch (e) { setErr(apiError(e, "Could not save.")); }
+    finally { setBusy(false); }
+  }
+
   async function remind() {
     if (!det?.shown) return;
     try { const r = await dc.remind(det.shown.id); setMsg(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? "person" : "people"}.`); load(); }
@@ -164,11 +180,31 @@ export default function Viewer() {
           {det.revisions.map((r) => <option key={r.id} value={r.id}>{revText(r.rev_label)}{r.locked ? " (locked)" : ""}</option>)}
         </select>
         {!det.is_admin && det.hidden_locked > 0 && <span className="text-[11px] text-ink-400">· earlier revisions are admin only</span>}
-        {(det.drawing.drawing_number || s?.rev_date) && (
-          <span className="text-[13px] text-ink-700">
-            {det.drawing.drawing_number && <>Drawing no. <b className="font-mono">{det.drawing.drawing_number}</b></>}
-            {det.drawing.drawing_number && s?.rev_date && <span className="text-ink-400"> · </span>}
-            {s?.rev_date && <>Revision date <b>{fmtDate(s.rev_date)}</b></>}
+        {editing ? (
+          <span className="flex flex-wrap items-center gap-2 text-[13px] text-ink-700">
+            <label className="flex items-center gap-1">Drawing no.
+              <input value={eNumber} onChange={(e) => setENumber(e.target.value)} maxLength={60} className={`${input} w-44 py-1 font-mono`} autoFocus />
+            </label>
+            <label className="flex items-center gap-1">Revision date ({revText(s?.rev_label)})
+              <input type="date" value={eDate} max={todayIso()} onChange={(e) => setEDate(e.target.value)} className={`${input} w-40 py-1`} />
+            </label>
+            <button className={btnPrimary} disabled={busy} onClick={saveInfo}>Save</button>
+            <button className={btn} onClick={() => setEditing(false)}>Cancel</button>
+          </span>
+        ) : (det.drawing.drawing_number || s?.rev_date || (det.is_admin && !det.deleted)) && (
+          <span className="flex items-center gap-1.5 text-[13px] text-ink-700">
+            <span>Drawing no. <b className="font-mono">{det.drawing.drawing_number || "—"}</b></span>
+            <span className="text-ink-400"> · </span>
+            <span>Revision date <b>{s?.rev_date ? fmtDate(s.rev_date) : "—"}</b></span>
+            {det.is_admin && !det.deleted && (
+              <button title="Edit drawing number / revision date" aria-label="Edit drawing number and revision date"
+                onClick={() => { setENumber(det.drawing.drawing_number || ""); setEDate(s?.rev_date || ""); setEditing(true); setErr(""); }}
+                className="ml-1 rounded-md p-1 text-ink-400 hover:bg-hover hover:text-brand-600">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                </svg>
+              </button>
+            )}
           </span>
         )}
         <span className="ml-auto flex gap-2">
