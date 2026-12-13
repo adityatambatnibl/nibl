@@ -595,6 +595,8 @@ async def detail(drawing_id: str, user: User, revision_id: str | None = None) ->
         "can_decide": can_decide,
         "is_admin": admin,
         "deleted": await _deleted_info(d) if d.status == DrawingStatus.DELETED else None,
+        # The revision a Revise will create (always the next one - 13 Dec 2026); admins only.
+        "next_rev": (await next_rev_unique(d))[1] if admin and d.status != DrawingStatus.DELETED else None,
     }
 
 
@@ -1046,7 +1048,7 @@ async def upload_new(file: UploadFile, folder_id: str, user: User, reviewer_ids:
 
 async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: list[str] | None = None,
                  confirm_name: bool = False, rev_label: str | None = None, rev_date: str | None = None) -> Drawing:
-    """New revision: PDF + revision (Nil or A-Z not used yet by this drawing; empty = the next letter) + revision date.
+    """New revision: PDF + revision date; the revision is always the next one (C -> D).
     Released at once; mail to the selected people."""
     rdate = _clean_rev_date(rev_date)
     chosen = (rev_label or "").strip()
@@ -1065,17 +1067,14 @@ async def revise(drawing_id: str, file: UploadFile, user: User, reviewer_ids: li
         )
     reviewers = await _recipients(reviewer_ids)
 
-    _seq, auto_label = await next_rev_unique(d)
-    if chosen:
-        # Any of Nil, A ... Z may be chosen (decided 12 Dec 2026), as long as this drawing has not used it yet.
-        rev_label = _clean_rev(chosen)
-        taken = set((await db().execute(
-            select(func.lower(DrawingRevision.rev_label)).where(DrawingRevision.drawing_id == d.id)
-        )).scalars().all())
-        if rev_label.lower() in taken:
-            raise HTTPException(status.HTTP_409_CONFLICT, f"{rev_text(rev_label)} already exists for this drawing.")
-    else:
-        rev_label = auto_label
+    # A revision only goes up, one step at a time (decided 13 Dec 2026): C -> D, Nil -> A, Z -> AA.
+    # The letter is not chosen; a request that names another letter is refused.
+    _seq, rev_label = await next_rev_unique(d)
+    if chosen and chosen.upper() not in (rev_label.upper(), "NIL" if rev_label == FIRST_REV else rev_label.upper()):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"A revision always goes up by one: the next revision of this drawing is {rev_text(rev_label)}.",
+        )
     change_note = f"New version uploaded ({filename})"
 
     # Lock the revision being replaced, and stop its open reviews.

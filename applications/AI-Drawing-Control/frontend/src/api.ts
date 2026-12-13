@@ -35,6 +35,7 @@ export interface Detail {
   drawing: DrawingRow; folder_names: string[]; revisions: Revision[]; hidden_locked: number;
   shown: Revision | null; my_review: Review | null; can_decide: boolean; is_admin: boolean;
   deleted: { by: string; at: string | null; reason: string } | null;
+  next_rev?: string | null;
 }
 export interface DcUser {
   id: string; name: string; email: string; employee_code: string | null; department: string | null;
