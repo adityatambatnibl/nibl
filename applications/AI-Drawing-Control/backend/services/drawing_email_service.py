@@ -61,7 +61,7 @@ def _facts(d: Drawing, rv: DrawingRevision) -> str:
     return E.table([
         ("Drawing", E.esc(d.drawing_no)),
         *([("Drawing number", E.esc(getattr(d, "drawing_number", "") or ""))] if getattr(d, "drawing_number", "") else []),
-        ("Revision", E.esc(rev_text(rv.rev_label))),
+        ("Revision", E.esc("Nil" if (rv.rev_label or "").strip() in ("", "0") else rv.rev_label)),   # just the letter: "A", "Nil"
         *([("Revision date", rv.rev_date.strftime("%d-%b-%Y"))] if getattr(rv, "rev_date", None) else []),
         ("What changed", E.esc(rv.change_note)),
         ("Uploaded by", f"{E.esc(rv.uploaded_by_name)} on {E.fmt_date(rv.uploaded_at)}"),
