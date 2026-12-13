@@ -106,4 +106,6 @@ export const dc = {
   markAllRead: () => d(api.post(`${B}/notifications/read-all`)),
   deleteNotifications: () => d(api.delete(`${B}/notifications`)),
   audit: (params: Record<string, unknown>) => d<Page<AuditRow>>(api.get(`${B}/audit`, { params })),
+  auditExport: (params: { q?: string; oldest?: number }) => api.get(`${B}/audit/export`, { params, responseType: "blob" }),
+  auditPurge: (count: number) => d<{ deleted: number; message: string }>(api.post(`${B}/audit/purge`, { count })),
 };

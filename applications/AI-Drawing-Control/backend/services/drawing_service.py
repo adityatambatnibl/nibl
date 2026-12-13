@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
 import os
 import re
@@ -28,7 +29,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import Text, and_, func, or_, select, update
 
 from config.settings import settings
 from database import repo
@@ -49,7 +50,7 @@ from services import audit_service, notification_service, storage_service
 from models.user import AccountStatus, Role
 from utils.constants import MAX_UPLOAD_BYTES
 
-AUDIT_TYPES = ("drawing", "drawing_folder", "drawing_access")
+AUDIT_TYPES = ("drawing", "drawing_folder", "drawing_access", "drawing_audit")
 MAX_NAME = 120
 log = logging.getLogger("drawing")
 
@@ -1504,16 +1505,110 @@ def _date(value: str):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Dates must be YYYY-MM-DD.")
 
 
-async def audit(q: str, page: int, size: int, drawing_id: str | None = None) -> dict:
-    page, size = _page(page, size)
+AUDIT_LABELS = {
+    "dc_folder_created": "Created folder", "dc_folder_renamed": "Renamed folder", "dc_folder_deleted": "Deleted folder",
+    "dc_drawing_uploaded": "Uploaded drawing", "dc_drawing_revised": "Revised drawing", "dc_drawing_edited": "Edited drawing details",
+    "dc_drawing_deleted": "Deleted drawing", "dc_drawing_imported": "Imported drawing", "dc_drawing_restored": "Restored drawing",
+    "dc_drawing_confirmed": "Confirmed", "dc_drawing_denied": "Denied", "dc_drawing_approved": "Drawing approved",
+    "dc_reminder_sent": "Sent reminder", "dc_email_list_added": "Added to Email List", "dc_email_list_removed": "Removed from Email List",
+    "dc_access_changed": "Changed drawing access", "dc_drawing_folder_upload": "Drawing taken in from the library folder",
+    "dc_audit_purged": "Deleted old audit entries",
+}
+PURGE_SIZES = (100, 500, 1000)
+
+
+def _audit_filter(q: str):
     conds = [AuditLog.target_type.in_(AUDIT_TYPES)]
-    if drawing_id:
-        conds.append(AuditLog.target_id == drawing_id)
     for term in (q or "").lower().split():
         like = _like(term)
         conds.append(or_(func.lower(AuditLog.actor_name).like(like, escape="\\"),
                          func.lower(func.coalesce(AuditLog.target_label, "")).like(like, escape="\\"),
                          func.lower(func.coalesce(AuditLog.note, "")).like(like, escape="\\")))
+    return conds
+
+
+def _purgeable():
+    """Entries the 'delete oldest' button may remove: never the records of earlier deletions, and never the
+    'Deleted drawing' entry of a drawing that is still deleted (the Viewer shows who deleted it and why)."""
+    still_deleted = select(func.cast(Drawing.id, Text)).where(Drawing.status == DrawingStatus.DELETED)
+    return [
+        AuditLog.target_type.in_(AUDIT_TYPES),
+        AuditLog.action != "dc_audit_purged",
+        ~and_(AuditLog.action == "dc_drawing_deleted", AuditLog.target_id.in_(still_deleted)),
+    ]
+
+
+async def audit_export(q: str = "", oldest: int | None = None) -> tuple[bytes, int]:
+    """Excel file of the Audit History: everything matching the search, or the OLDEST n entries that the
+    'Delete oldest' button would remove (so they can be kept outside the app first)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    if oldest:
+        stmt = select(AuditLog).where(*_purgeable()).order_by(AuditLog.created_at.asc(), AuditLog.id.asc()).limit(int(oldest))
+    else:
+        stmt = select(AuditLog).where(*_audit_filter(q)).order_by(AuditLog.created_at.desc())
+    rows = await repo.find_all(stmt)
+    ist = timezone(timedelta(hours=5, minutes=30))
+
+    def _txt(v) -> str:
+        if not v:
+            return ""
+        if isinstance(v, dict):
+            return "; ".join(f"{k}: {'' if x is None else x}" for k, x in v.items())
+        return str(v)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Audit History"
+    head = ["When (IST)", "Who", "What", "On", "Note", "Before", "After", "Action code"]
+    ws.append(head)
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="B51212")
+    for a in rows:
+        ws.append([
+            a.created_at.astimezone(ist).strftime("%d-%m-%Y %H:%M:%S"), a.actor_name, AUDIT_LABELS.get(a.action, a.action),
+            a.target_label or "", a.note or "", _txt(a.before), _txt(a.after), a.action,
+        ])
+    for col, w in zip("ABCDEFGH", (20, 24, 30, 36, 50, 40, 40, 26)):
+        ws.column_dimensions[col].width = w
+    for row in ws.iter_rows(min_row=2):
+        for c in row:
+            c.alignment = Alignment(vertical="top", wrap_text=True)
+    ws.freeze_panes = "A2"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue(), len(rows)
+
+
+async def audit_purge(count: int, user: User) -> dict:
+    """Admin: delete the OLDEST n Audit History entries (100 / 500 / 1000). One permanent entry records it."""
+    if count not in PURGE_SIZES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose 100, 500 or 1000 entries.")
+    ids_rows = (await db().execute(
+        select(AuditLog.id, AuditLog.created_at).where(*_purgeable())
+        .order_by(AuditLog.created_at.asc(), AuditLog.id.asc()).limit(count)
+    )).all()
+    if not ids_rows:
+        return {"deleted": 0, "message": "There are no entries that can be deleted."}
+    ids = [r[0] for r in ids_rows]
+    first, last = ids_rows[0][1], ids_rows[-1][1]
+    from sqlalchemy import delete as sa_delete
+    await db().execute(sa_delete(AuditLog).where(AuditLog.id.in_(ids)))
+    ist = timezone(timedelta(hours=5, minutes=30))
+    span = f"{first.astimezone(ist):%d-%b-%Y %H:%M} to {last.astimezone(ist):%d-%b-%Y %H:%M}"
+    await audit_service.log("dc_audit_purged", user, "drawing_audit", None, f"{len(ids)} entries",
+                            after={"deleted": len(ids), "from": first.isoformat(), "to": last.isoformat()},
+                            note=f"Deleted the {len(ids)} oldest Audit History entries ({span})")
+    return {"deleted": len(ids), "message": f"Deleted the {len(ids)} oldest entries ({span})."}
+
+
+async def audit(q: str, page: int, size: int, drawing_id: str | None = None) -> dict:
+    page, size = _page(page, size)
+    conds = _audit_filter(q)
+    if drawing_id:
+        conds.append(AuditLog.target_id == drawing_id)
     base = select(AuditLog).where(*conds)
     total = await repo.count(base)
     rows = await repo.find_all(base.order_by(AuditLog.created_at.desc()).offset((page - 1) * size).limit(size))

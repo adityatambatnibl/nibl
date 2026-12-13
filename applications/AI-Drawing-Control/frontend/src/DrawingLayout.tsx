@@ -1,6 +1,6 @@
 // Drawing Control shell: its own red sidebar and top bar, same NPD session.
 import { createContext, Suspense, useCallback, useContext, useEffect, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Loading } from "./components/Loading";
 import { goToPortal } from "./session";
 import NotificationBell from "./NotificationBell";
@@ -47,6 +47,7 @@ export default function DrawingLayout() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
+  const location = useLocation();
   const [syncing, setSyncing] = useState(false);
   const [syncRes, setSyncRes] = useState<SyncResult | null>(null);
 
@@ -178,14 +179,14 @@ export default function DrawingLayout() {
           <style>{`.dl-ws-i{display:none}@media (max-width:640px){.dl-eyebrow{display:none}.dl-ws{padding:8px}.dl-ws-t{display:none}.dl-ws-i{display:block}.dl-lo{padding:8px 10px}header.dl-head{padding-left:10px;padding-right:10px}header.dl-head>div:last-child{gap:6px}}@media (max-width:400px){.dl-title{font-size:13px}.dl-ws{display:none}}`}</style>
           <main className="flex-1 overflow-y-auto p-4 lg:p-6">
             <div className="mx-auto w-full max-w-[1360px]">
-              <Suspense fallback={<Loading />}><Outlet /></Suspense>
+              <Suspense fallback={<Loading />}><div key={location.pathname} className="dc-page"><Outlet /></div></Suspense>
             </div>
           </main>
         </div>
       </div>
       {syncRes && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+        <div className="dc-backdrop fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4" role="dialog" aria-modal="true">
+          <div className="dc-pop w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
             <h2 className="text-base font-bold text-ink-900">Sync with the drawings folder</h2>
             {syncRes.needs_confirm ? (
               <>

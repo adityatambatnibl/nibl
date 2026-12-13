@@ -11,6 +11,19 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notice[]>([]);
   const [unread, setUnread] = useState(0);
+  const [ring, setRing] = useState(false);
+  const lastUnread = useRef<number | null>(null);
+  // The bell rings once, softly, when a NEW notification arrives (not on the first load).
+  useEffect(() => {
+    if (lastUnread.current !== null && unread > lastUnread.current) {
+      setRing(true);
+      const t = setTimeout(() => setRing(false), 750);
+      lastUnread.current = unread;
+      return () => clearTimeout(t);
+    }
+    lastUnread.current = unread;
+    return undefined;
+  }, [unread]);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -56,7 +69,7 @@ export default function NotificationBell() {
   return (
     <div className="relative" ref={ref}>
       <button onClick={toggle} aria-label="Notifications" title="Notifications"
-        className="relative rounded-lg p-2 text-ink-700 transition-colors hover:bg-brand-50 hover:text-brand-600">
+        className={`relative rounded-lg p-2 text-ink-700 transition-colors hover:bg-brand-50 hover:text-brand-600${ring ? " dc-ring" : ""}`}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
@@ -68,7 +81,7 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="fixed inset-x-3 top-16 z-50 rounded-xl border border-line bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-1 sm:w-80">
+        <div className="dc-pop fixed inset-x-3 top-16 z-50 rounded-xl border border-line bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-1 sm:w-80">
           <div className="flex items-center justify-between border-b border-divider px-4 py-2.5">
             <span className="text-[13px] font-bold text-ink-900">Notifications</span>
             <div className="flex items-center gap-3">

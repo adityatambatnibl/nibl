@@ -194,3 +194,24 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
     </div>
   );
 }
+
+
+/** A number that counts up softly (0.5 s) when it appears or changes. Plain number when animations are off. */
+export function CountUp({ value, format = (n: number) => String(n) }: { value: number; format?: (n: number) => string }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(0);
+  useEffect(() => {
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || value === from.current) { setShown(value); from.current = value; return undefined; }
+    const start = performance.now(), a = from.current, b = value, dur = 500;
+    let raf = 0;
+    const step = (t: number) => {
+      const p = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - p, 3);
+      setShown(Math.round(a + (b - a) * e));
+      if (p < 1) raf = requestAnimationFrame(step); else from.current = b;
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); from.current = b; };
+  }, [value]);
+  return <>{format(shown)}</>;
+}

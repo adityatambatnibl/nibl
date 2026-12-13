@@ -373,3 +373,40 @@ body {
   cursor: progress;
   opacity: 0.75;
 }
+
+
+/* ─── Motion (13 Dec 2026) ──────────────────────────────────────────────
+   Short and soft on purpose: 150-300 ms, small distances, no bouncing.
+   Everything is switched off for people who turn animations off in Windows. */
+@keyframes dcPageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes dcFade   { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dcPop    { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes dcRow    { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dcSlide  { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes dcRing   { 0%,100% { transform: rotate(0); } 20% { transform: rotate(14deg); } 40% { transform: rotate(-11deg); } 60% { transform: rotate(7deg); } 80% { transform: rotate(-4deg); } }
+
+.dc-page     { animation: dcPageIn .28s ease-out both; }
+.dc-backdrop { animation: dcFade .18s ease-out both; }
+.dc-pop      { animation: dcPop .22s cubic-bezier(.2, .8, .3, 1) both; }
+.dc-ring svg { animation: dcRing .7s ease-in-out; transform-origin: 50% 10%; }
+
+/* table rows fade in one after another - quick, so searching never feels slow */
+main tbody tr { animation: dcRow .2s ease-out both; }
+main tbody tr:nth-child(2) { animation-delay: .015s; } main tbody tr:nth-child(3) { animation-delay: .03s; }
+main tbody tr:nth-child(4) { animation-delay: .045s; } main tbody tr:nth-child(5) { animation-delay: .06s; }
+main tbody tr:nth-child(6) { animation-delay: .075s; } main tbody tr:nth-child(7) { animation-delay: .09s; }
+main tbody tr:nth-child(8) { animation-delay: .105s; } main tbody tr:nth-child(n+9) { animation-delay: .12s; }
+main tbody tr { transition: background-color .15s ease; }
+
+/* success messages slide in */
+main div.bg-ok-bg { animation: dcSlide .28s ease-out both; }
+
+/* buttons press in slightly; cards lift on hover */
+main button, header button { transition: transform .12s ease, background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease; }
+main button:active:not(:disabled), header button:active:not(:disabled) { transform: scale(.97); }
+.dc-lift:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(36, 36, 36, .07); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-page, .dc-backdrop, .dc-pop, .dc-ring svg, main tbody tr, main div.bg-ok-bg { animation: none !important; }
+  main button:active, header button:active, .dc-lift:hover { transform: none !important; }
+}

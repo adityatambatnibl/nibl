@@ -203,6 +203,27 @@ async def audit(q: str = "", page: int = 1, size: int = 25, drawing_id: str | No
     return await svc.audit(q, page, size, drawing_id)
 
 
+@router.get("/audit/export")
+async def audit_export(q: str = "", oldest: int | None = Query(None, ge=1, le=1000), _: User = Depends(dc_admin)):
+    """Admin: the Audit History as an Excel file (everything matching the search, or the oldest n entries)."""
+    from datetime import datetime as _dt
+    data, n = await svc.audit_export(q, oldest)
+    name = f"Drawing_Control_Audit_{'oldest_' + str(n) + '_' if oldest else ''}{_dt.now():%Y-%m-%d_%H%M}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store",
+                             "Access-Control-Expose-Headers": "Content-Disposition"})
+
+
+class PurgeIn(BaseModel):
+    count: int
+
+
+@router.post("/audit/purge")
+async def audit_purge(data: PurgeIn, user: User = Depends(dc_admin)):
+    """Admin: delete the oldest 100 / 500 / 1000 Audit History entries (one permanent entry records it)."""
+    return await svc.audit_purge(data.count, user)
+
+
 # ── revisions: decide, remind, file ─────────────────────────────────────────
 
 class DecisionIn(BaseModel):

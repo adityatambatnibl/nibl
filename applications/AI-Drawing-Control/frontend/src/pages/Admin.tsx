@@ -4,7 +4,8 @@ import { Link } from "react-router-dom";
 import { apiError } from "../apiClient";
 import { dc, type AccessRow, type AuditRow, type DcUser, type Page, type RecordRow } from "../api";
 import { AdminOnly } from "../DrawingLayout";
-import { card, Empty, ErrorLine, field, fmtDate, input, Pager, PageHead, Pill, revCell, td, th, useDebounced } from "../ui";
+import { btn, btnDanger, card, Empty, ErrorLine, field, fmtDate, input, Pager, PageHead, Pill, revCell, td, th, useDebounced } from "../ui";
+import { Modal, ModalError } from "../components/Modal";
 import { DateInput } from "../components/DateInput";
 
 function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
@@ -180,19 +181,92 @@ const ACTION: Record<string, string> = {
   dc_drawing_deleted: "Deleted drawing", dc_drawing_imported: "Imported drawing", dc_drawing_restored: "Restored drawing",
   dc_drawing_confirmed: "Confirmed", dc_drawing_denied: "Denied", dc_drawing_approved: "Drawing approved",
   dc_reminder_sent: "Sent reminder", dc_email_list_added: "Added to Email List", dc_email_list_removed: "Removed from Email List",
-  dc_access_changed: "Changed drawing access",
+  dc_access_changed: "Changed drawing access", dc_drawing_folder_upload: "Taken in from the library folder",
+  dc_audit_purged: "Deleted old audit entries",
 };
+
+/** Save a file the server sent (blob response) under its own name. */
+async function saveBlob(p: Promise<{ data: unknown; headers: Record<string, unknown> }>, fallback: string) {
+  const r = await p;
+  const cd = String(r.headers["content-disposition"] ?? "");
+  const name = /filename="?([^";]+)"?/i.exec(cd)?.[1] ?? fallback;
+  const url = URL.createObjectURL(r.data as Blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Delete the OLDEST entries - only after they were downloaded as Excel. */
+function PurgeModal({ total, onClose, onDone }: { total: number; onClose: () => void; onDone: (msg: string) => void }) {
+  const [count, setCount] = useState(100);
+  const [saved, setSaved] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function download() {
+    setBusy(true); setErr("");
+    try { await saveBlob(dc.auditExport({ oldest: count }), `Audit_oldest_${count}.xlsx`); setSaved(count); }
+    catch (e) { setErr(apiError(e, "Could not download the entries.")); }
+    finally { setBusy(false); }
+  }
+  async function purge() {
+    setBusy(true); setErr("");
+    try { const r = await dc.auditPurge(count); onDone(r.message); }
+    catch (e) { setErr(apiError(e, "Could not delete the entries.")); setBusy(false); }
+  }
+  return (
+    <Modal title="Delete old audit entries" subtitle={`${total.toLocaleString("en-IN")} entries in the Audit History`} onClose={onClose}>
+      <div className="mt-4 space-y-4 text-[13px] text-ink-700">
+        <p>The <b>oldest</b> entries are removed; recent activity stays. One line saying who deleted how many entries, and from which dates, is kept for good.</p>
+        <label className="block font-semibold">How many of the oldest entries
+          <select value={count} onChange={(e) => { setCount(Number(e.target.value)); setSaved(null); }} className={`${input} mt-1`}>
+            {[100, 500, 1000].map((n) => <option key={n} value={n}>Oldest {n}</option>)}
+          </select>
+        </label>
+        <div className="rounded-lg border border-line bg-page px-3 py-2">
+          <b>Step 1</b> – download them as Excel and keep the file.
+          <div className="mt-2"><button className={btn} disabled={busy} onClick={download}>{saved === count ? "Downloaded ✓ – download again" : `Download the oldest ${count} (Excel)`}</button></div>
+        </div>
+        <div className="rounded-lg border border-danger/25 bg-danger-bg px-3 py-2 text-danger">
+          <b>Step 2</b> – delete them from Drawing Control. This cannot be undone in the app.
+          <div className="mt-2"><button className={btnDanger} disabled={busy || saved !== count} onClick={purge}
+            title={saved === count ? "" : "Download them first (step 1)"}>Delete the oldest {count}</button></div>
+        </div>
+      </div>
+      <ModalError>{err}</ModalError>
+      <div className="mt-5 flex justify-end"><button className={btn} onClick={onClose}>Close</button></div>
+    </Modal>
+  );
+}
 
 function AuditInner() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
-  const { page, setPage, data, err } = usePaged<AuditRow>(dc.audit, { q: dq });
+  const [reload, setReload] = useState(0);
+  const { page, setPage, data, err } = usePaged<AuditRow>(dc.audit, { q: dq, r: reload });
+  const [purgeOpen, setPurgeOpen] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [dlErr, setDlErr] = useState("");
+  const [dlBusy, setDlBusy] = useState(false);
+  async function downloadAll() {
+    setDlBusy(true); setDlErr("");
+    try { await saveBlob(dc.auditExport({ q: dq }), "Audit_History.xlsx"); }
+    catch (e) { setDlErr(apiError(e, "Could not download the Audit History.")); }
+    finally { setDlBusy(false); }
+  }
   return (
     <div>
       <PageHead title="Audit History" sub="Permanent record of every upload, revision, decision and setting change" />
-      <ErrorLine>{err}</ErrorLine>
+      <ErrorLine>{err || dlErr}</ErrorLine>
+      {msg && <div className="mb-4 rounded-lg border border-ok/25 bg-ok-bg px-3 py-2 text-sm text-ok">{msg}</div>}
       <div className={card}>
-        <div className="border-b border-divider p-4"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search person, drawing or note" className={`${input} max-w-sm`} /></div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-divider p-4">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search person, drawing or note" className={`${input} max-w-sm`} />
+          <span className="ml-auto flex gap-2">
+            <button className={btn} disabled={dlBusy} onClick={downloadAll} title={dq ? "Download the entries that match the search" : "Download the whole Audit History"}>
+              {dlBusy ? "Preparing…" : dq ? "Download results (Excel)" : "Download (Excel)"}</button>
+            <button className={btnDanger} onClick={() => { setMsg(""); setPurgeOpen(true); }}>Delete old entries</button>
+          </span>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px]">
             <thead className="border-b border-line bg-brand-50/60"><tr><th className={th}>When</th><th className={th}>Who</th><th className={th}>What</th><th className={th}>On</th><th className={th}>Note</th></tr></thead>
@@ -209,6 +283,8 @@ function AuditInner() {
         </div>
         {data && <Pager page={page} size={25} total={data.total} onPage={setPage} />}
       </div>
+      {purgeOpen && <PurgeModal total={data?.total ?? 0} onClose={() => setPurgeOpen(false)}
+        onDone={(m) => { setPurgeOpen(false); setMsg(m); setPage(1); setReload((x) => x + 1); }} />}
     </div>
   );
 }

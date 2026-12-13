@@ -5,7 +5,7 @@ import { apiError } from "../apiClient";
 import { dc, type DrawingRow, type Folder, type Page } from "../api";
 import { useDc } from "../DrawingLayout";
 import ReviseModal from "../ReviseModal";
-import { btnPrimarySm, btnSm, card, Empty, ErrorLine, field as fieldCls, fmtDate, input, revCell, nf, Pager, Pill, td, th, useDebounced } from "../ui";
+import { btnPrimarySm, btnSm, card, CountUp, Empty, ErrorLine, field as fieldCls, fmtDate, input, revCell, nf, Pager, Pill, td, th, useDebounced } from "../ui";
 
 const STATUSES = [["all", "All"], ["pending", "Needs attention"], ["under_review", "Under review"], ["denied", "Denied"], ["approved", "Released"]];
 
@@ -40,8 +40,8 @@ export default function Home() {
 
   const tile = (key: string, n: number | undefined, label: string, color: string) => (
     <button onClick={() => setStatus(key)} aria-pressed={status === key}
-      className={`rounded-xl border bg-white px-4 py-3 text-left transition hover:border-brand-200 ${status === key ? "border-brand-300 ring-2 ring-brand-100" : "border-line"}`}>
-      <span className={`block text-[26px] font-bold leading-none ${color}`}>{nf(n ?? 0)}</span>
+      className={`dc-lift rounded-xl border bg-white px-4 py-3 text-left transition hover:border-brand-200 ${status === key ? "border-brand-300 ring-2 ring-brand-100" : "border-line"}`}>
+      <span className={`block text-[26px] font-bold leading-none ${color}`}><CountUp value={n ?? 0} format={nf} /></span>
       <span className="mt-1 block text-[12px] text-ink-500">{label}</span>
     </button>
   );

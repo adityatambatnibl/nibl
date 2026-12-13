@@ -52,7 +52,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="dc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closeRef.current();
       }}
@@ -63,7 +63,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={`max-h-[90vh] w-full ${width} overflow-y-auto rounded-lg bg-white p-6 shadow-xl outline-none`}
+        className={`dc-pop max-h-[90vh] w-full ${width} overflow-y-auto rounded-lg bg-white p-6 shadow-xl outline-none`}
       >
         <h2 className="text-base font-semibold text-slate-900">{title}</h2>
         {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
@@ -84,4 +84,4 @@ export function ModalError({ children }: { children: ReactNode }) {
       {children}
     </p>
   );
-}
+}
