@@ -221,6 +221,79 @@ async def rename_folder(folder_id: str, name: str, user: User) -> DrawingFolder:
     return folder
 
 
+async def move_folder(folder_id: str, parent_id: str | None, user: User) -> DrawingFolder:
+    """Cut / paste of a folder in the Product Tree (14 Dec 2026). Admin only. The folder keeps its
+    drawings and subfolders; its directory in the library moves with it. Logged."""
+    folder = await _folder_or_404(folder_id)
+    if folder.parent_id is None and folder.name.lower() == ARCHIVE_FOLDER.lower():
+        raise HTTPException(status.HTTP_409_CONFLICT, "This folder cannot be moved.")
+    target = await _folder_or_404(parent_id) if parent_id else None
+    tid = target.id if target else None
+    if tid == folder.parent_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, f'"{folder.name}" is already in this folder.')
+    fm = await folder_map()
+    if tid is not None and tid in set(fm.descendants(folder.id)):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "A folder cannot be moved into itself or one of its own subfolders.")
+    if target is not None and target.parent_id is None and target.name.lower() == ARCHIVE_FOLDER.lower():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Nothing can be moved into this folder.")
+    if await _sibling_exists(tid, folder.name, exclude_id=folder.id):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f'A folder named "{folder.name}" is already there. Rename one of them first.')
+    old_path, old_dir = fm.path_str(folder.id), folder_key(fm, folder.id)
+    old_gone = "/".join([LIBRARY, "_deleted", *_tree_segments(fm, folder.id)])
+    folder.parent_id = tid
+    folder.updated_at = now()
+    try:
+        async with repo.savepoint():
+            await repo.touch()
+    except repo.IntegrityError:
+        raise HTTPException(status.HTTP_409_CONFLICT, f'A folder named "{folder.name}" is already there.')
+    fm = await folder_map()
+    new_dir = folder_key(fm, folder.id)
+    new_gone = "/".join([LIBRARY, "_deleted", *_tree_segments(fm, folder.id)])
+    try:                                              # the disk folder must be free (an empty leftover is fine)
+        p = storage_service.local_path(new_dir)
+        if p.exists() and any(p.iterdir()):
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                f'The library already has files in "{fm.path_str(folder.id)}". Move or remove them first.')
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001 - not local storage
+        p = None
+
+    async def move_disk():
+        if p is not None and p.exists():
+            await storage_service.remove_empty_dir(new_dir)
+        await storage_service.move_dir(old_dir, new_dir)
+        await storage_service.move_dir(old_gone, new_gone)     # parked copies of deleted drawings follow too
+    after_commit(move_disk)
+    await audit_service.log("dc_folder_moved", user, "drawing_folder", str(folder.id), folder.name,
+                            before={"path": old_path}, after={"path": fm.path_str(folder.id)})
+    return folder
+
+
+async def move_drawing(drawing_id: str, folder_id: str, user: User) -> Drawing:
+    """Cut / paste of one drawing into another folder (14 Dec 2026). Admin only. Revisions, reviews,
+    drawing number and history stay with it; the library PDF moves to the new folder. Logged."""
+    d = await _drawing_or_404(drawing_id)
+    _not_deleted(d)
+    folder = await _folder_or_404(folder_id)
+    if folder.parent_id is None and folder.name.lower() == ARCHIVE_FOLDER.lower():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Nothing can be moved into this folder.")
+    if d.folder_id == folder.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, f'"{d.drawing_no}" is already in this folder.')
+    fm = await folder_map()
+    old_path, old_lib = fm.path_str(d.folder_id), library_key(fm, d)
+    d.folder_id = folder.id
+    d.updated_at = now()
+    await repo.touch()
+    new_lib = library_key(fm, d)
+    after_commit(lambda: storage_service.move(old_lib, new_lib))
+    await audit_service.log("dc_drawing_moved", user, "drawing", str(d.id), d.drawing_no,
+                            before={"folder": old_path}, after={"folder": fm.path_str(folder.id)})
+    return d
+
+
 ARCHIVE_FOLDER = "_Deleted archive"     # old holding folder: Sync / folder delete now erase instead (see purge_drawing)
 
 
@@ -1528,7 +1601,7 @@ def _date(value: str):
 
 
 AUDIT_LABELS = {
-    "dc_folder_created": "Created folder", "dc_folder_renamed": "Renamed folder", "dc_folder_deleted": "Deleted folder",
+    "dc_folder_created": "Created folder", "dc_folder_renamed": "Renamed folder", "dc_folder_moved": "Moved folder", "dc_drawing_moved": "Moved drawing", "dc_folder_deleted": "Deleted folder",
     "dc_drawing_uploaded": "Uploaded drawing", "dc_drawing_revised": "Revised drawing", "dc_drawing_edited": "Edited drawing details",
     "dc_drawing_deleted": "Deleted drawing", "dc_drawing_imported": "Imported drawing", "dc_drawing_restored": "Restored drawing",
     "dc_drawing_confirmed": "Confirmed", "dc_drawing_denied": "Denied", "dc_drawing_approved": "Drawing approved",

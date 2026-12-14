@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiError } from "../apiClient";
-import { dc, type Detail } from "../api";
+import { dc, type Detail, type Folder } from "../api";
 import { useDc } from "../DrawingLayout";
 import ReviseModal from "../ReviseModal";
-import { btn, btnDanger, btnPrimary, card, ErrorLine, field, fmtDate, input, isOriginal, Pill, revText, todayIso } from "../ui";
+import { btn, btnDanger, btnPrimary, card, ErrorLine, field, fmtDate, input, isOriginal, Pill, revText, todayIso, useFolderTree } from "../ui";
 
 /* The drawing on screen, with a small expand button in its top-right corner (full screen; Esc to leave). */
 function PdfPane({ url, title }: { url: string; title: string }) {
@@ -70,6 +70,9 @@ export default function Viewer() {
   const { refresh } = useDc();
   const [rev, setRev] = useState<string | undefined>();
   const [det, setDet] = useState<Detail | null>(null);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  useEffect(() => { dc.folders().then(setFolders).catch(() => {}); }, []);
+  const ftree = useFolderTree(folders);
   const [url, setUrl] = useState("");
   const [err, setErr] = useState("");
   const [denyOpen, setDenyOpen] = useState(false);
@@ -170,8 +173,18 @@ export default function Viewer() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-[12px] text-ink-400">
-        <Link to="/" className="hover:text-brand-600">Drawings</Link>
-        {det.folder_names.map((n, i) => <span key={i}>› {n}</span>)}
+        <Link to="/" className="rounded px-0.5 hover:text-brand-600 hover:underline">Drawings</Link>
+        {(() => {
+          // Every folder in the path opens that folder in the Product Tree.
+          const nodes = ftree.path(det.drawing.folder_id);
+          const crumbs = nodes.length === det.folder_names.length ? nodes.map((f) => ({ id: f.id, name: f.name })) : det.folder_names.map((n) => ({ id: "", name: n }));
+          return crumbs.map((c, i) => (
+            <span key={i} className="flex items-center gap-2">
+              <span aria-hidden>›</span>
+              {c.id ? <Link to={`/tree?folder=${c.id}`} className="rounded px-0.5 hover:text-brand-600 hover:underline">{c.name}</Link> : <span>{c.name}</span>}
+            </span>
+          ));
+        })()}
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="font-mono text-[22px] font-bold text-ink-900">{det.drawing.drawing_no}</h1>

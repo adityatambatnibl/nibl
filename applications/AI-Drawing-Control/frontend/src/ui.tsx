@@ -133,15 +133,103 @@ export function useFolderTree(folders: Folder[]) {
   }, [folders]);
 }
 
+function FolderIcon({ open, active }: { open?: boolean; active?: boolean }) {
+  const c = active ? "#B91C1C" : "#D99A1E";
+  return open ? (
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden className="shrink-0"><path fill={c} d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l1.8 2h8.6A1.5 1.5 0 0 1 21 8.5V9H6.2a1.5 1.5 0 0 0-1.4 1L3 15.5z" opacity=".55" /><path fill={c} d="M5.3 10h16.2a.8.8 0 0 1 .76 1.05l-2.2 7A1.5 1.5 0 0 1 18.6 19H4.5A1.5 1.5 0 0 1 3 17.5l1.9-6.9A.8.8 0 0 1 5.3 10" /></svg>
+  ) : (
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden className="shrink-0"><path fill={c} d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l1.8 2h8.6A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /></svg>
+  );
+}
+
+/** Folder picker that looks like a folder tree: click to open folders, click a name to choose it, or search. */
 export function FolderSelect({ folders, value, onChange, id }: { folders: Folder[]; value: string; onChange: (v: string) => void; id?: string }) {
-  const { options, path } = useFolderTree(folders);
+  const t = useFolderTree(folders);
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const box = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const selPath = value ? t.path(value) : [];
+
+  useEffect(() => {
+    if (!open) return;
+    // Open the tree down to the chosen folder; top folders are always open.
+    setExpanded((s) => { const n = new Set(s); (t.kids.get(null) ?? []).forEach((f) => n.add(f.id)); selPath.forEach((f) => n.add(f.id)); return n; });
+    setTimeout(() => search.current?.focus(), 0);
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const choose = (fid: string) => { onChange(fid); setOpen(false); setQ(""); };
+  const toggle = (fid: string) => setExpanded((s) => { const n = new Set(s); if (n.has(fid)) n.delete(fid); else n.add(fid); return n; });
+  const ql = q.trim().toLowerCase();
+  const matches = ql ? folders.filter((f) => f.name.toLowerCase().includes(ql)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, 60) : [];
+
+  const row = (f: Folder, depth: number): ReactNode => {
+    const kids = t.kids.get(f.id) ?? [];
+    const isOpen = expanded.has(f.id);
+    const active = f.id === value;
+    return (
+      <div key={f.id}>
+        <div className={`group flex items-center rounded-md pr-2 ${active ? "bg-brand-50 text-brand-700" : "hover:bg-brand-50/60"}`} style={{ paddingLeft: 6 + depth * 18 }}>
+          <button type="button" onClick={() => toggle(f.id)} tabIndex={-1} aria-label={isOpen ? `Close ${f.name}` : `Open ${f.name}`}
+            className={`grid h-7 w-6 shrink-0 place-items-center text-ink-400 hover:text-ink-700 ${kids.length ? "" : "invisible"}`}>
+            <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden className={`transition-transform ${isOpen ? "rotate-90" : ""}`}><path fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" /></svg>
+          </button>
+          <button type="button" onClick={() => choose(f.id)} className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-[13px]">
+            <FolderIcon open={isOpen && kids.length > 0} active={active} />
+            <span className={`truncate ${active ? "font-semibold" : "text-ink-900"}`}>{f.name}</span>
+            {active && <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className="ml-auto shrink-0 text-brand-600"><path fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" d="m5 12.5 4.5 4.5L19 7.5" /></svg>}
+            {!active && <span className="ml-auto shrink-0 text-[11px] text-ink-300">{t.total.get(f.id) ?? 0}</span>}
+          </button>
+        </div>
+        {isOpen && kids.map((k) => row(k, depth + 1))}
+      </div>
+    );
+  };
+
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={input}>
-      <option value="">Choose a folder…</option>
-      {options.map((o) => (
-        <option key={o.id} value={o.id}>{"   ".repeat(o.depth)}{o.depth ? "└ " : ""}{o.label}{o.depth === 0 ? "" : `  (${path(o.id).map((f) => f.name).join(" › ")})`}</option>
-      ))}
-    </select>
+    <div ref={box} className="relative" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
+      <button type="button" id={id} onClick={() => setOpen((o) => !o)} aria-haspopup="tree" aria-expanded={open}
+        className={`${input} flex items-center gap-2 text-left ${open ? "border-brand-600 ring-2 ring-brand-600/15" : ""}`}>
+        <FolderIcon active={!!value} />
+        {value && selPath.length ? (
+          <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-[13px]">
+            {selPath.slice(0, -1).map((f) => <span key={f.id} className="shrink-0 text-ink-400">{f.name} ›</span>)}
+            <span className="truncate font-semibold text-ink-900">{selPath[selPath.length - 1].name}</span>
+          </span>
+        ) : <span className="flex-1 text-[13px] text-ink-400">Choose a folder…</span>}
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className={`shrink-0 text-ink-400 transition-transform ${open ? "rotate-180" : ""}`}><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className="dc-pop absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+          <div className="border-b border-divider p-2">
+            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search folders…" className={`${input} py-1.5 text-[13px]`}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (matches[0]) choose(matches[0].id); } }} />
+          </div>
+          <div className="max-h-[320px] overflow-y-auto p-1.5" role="tree">
+            {ql ? (
+              matches.length ? matches.map((f) => {
+                const p = t.path(f.id);
+                return (
+                  <button type="button" key={f.id} onClick={() => choose(f.id)}
+                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] ${f.id === value ? "bg-brand-50 text-brand-700" : "hover:bg-brand-50/60"}`}>
+                    <FolderIcon active={f.id === value} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-ink-900">{f.name}</span>
+                      {p.length > 1 && <span className="block truncate text-[11px] text-ink-400">{p.slice(0, -1).map((x) => x.name).join(" › ")}</span>}
+                    </span>
+                  </button>
+                );
+              }) : <div className="px-3 py-6 text-center text-[13px] text-ink-400">No folder called “{q.trim()}”</div>
+            ) : (t.kids.get(null) ?? []).map((f) => row(f, 0))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

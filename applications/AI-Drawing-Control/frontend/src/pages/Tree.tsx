@@ -1,6 +1,6 @@
 // Product tree: folders on the left (admin can add / rename / delete empty ones), drawings on the right.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { apiError } from "../apiClient";
 import { dc, type DrawingRow, type Folder, type Page } from "../api";
 import { useDc } from "../DrawingLayout";
@@ -15,6 +15,10 @@ export default function Tree() {
   const [edit, setEdit] = useState<null | { mode: "new" | "rename"; parent: string | null; name: string }>(null);
   const [del, setDel] = useState(false);
   const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  // Cut / paste (14 Dec 2026): one drawing or one folder at a time, moved for real (no copies - names are unique).
+  const [clip, setClip] = useState<null | { kind: "drawing" | "folder"; id: string; name: string; from: string }>(null);
+  const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [sub, setSub] = useState(true);
@@ -22,6 +26,16 @@ export default function Tree() {
   const [data, setData] = useState<Page<DrawingRow> | null>(null);
   const dq = useDebounced(q);
   const t = useFolderTree(folders);
+
+  // Opened from a breadcrumb (/tree?folder=<id>): select that folder once the folders are loaded.
+  const [params, setParams] = useSearchParams();
+  const want = params.get("folder");
+  useEffect(() => {
+    if (!want || !folders.length) return;
+    if (t.byId.has(want)) pick(want);
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want, folders.length]);
 
   const loadFolders = useCallback(() => dc.folders().then(setFolders).catch((e) => setErr(apiError(e))), []);
   useEffect(() => { loadFolders(); }, [loadFolders]);
@@ -55,12 +69,71 @@ export default function Tree() {
     catch (e) { setErr(apiError(e, "Could not delete the folder.")); setDel(false); }
   }
 
+  function cutFolder(f: Folder) {
+    setClip({ kind: "folder", id: f.id, name: f.name, from: t.path(f.id).slice(0, -1).map((x) => x.name).join(" › ") || "Top level" });
+    setMsg(""); setErr("");
+  }
+  function cutDrawing(d: DrawingRow) {
+    setClip({ kind: "drawing", id: d.id, name: d.drawing_no, from: d.folder_path });
+    setMsg(""); setErr("");
+  }
+  // Why pasting into `target` is not possible (null = fine). target null = top level (folders only).
+  function pasteBlock(target: string | null): string | null {
+    if (!clip) return "Nothing cut";
+    if (clip.kind === "drawing") {
+      if (!target) return "Choose a folder";
+      const d = data?.items.find((x) => x.id === clip.id);
+      if (d && d.folder_id === target) return "It is already in this folder";
+      return null;
+    }
+    const f = t.byId.get(clip.id);
+    if (!f) return "Folder not found";
+    if ((f.parent_id ?? null) === target) return "It is already here";
+    if (target && t.path(target).some((x) => x.id === clip.id)) return "A folder cannot go inside itself";
+    return null;
+  }
+  async function paste(target: string | null) {
+    if (!clip || busy) return;
+    const why = pasteBlock(target);
+    if (why) { setErr(why); return; }
+    setBusy(true); setErr(""); setMsg("");
+    const where = target ? t.path(target).map((x) => x.name).join(" › ") : "the top level";
+    try {
+      if (clip.kind === "drawing") await dc.moveDrawing(clip.id, target as string);
+      else await dc.moveFolder(clip.id, target);
+      setMsg(`Moved “${clip.name}” to ${where}.`);
+      setClip(null);
+      await loadFolders();
+      if (target) { setOpenIds((s) => { const n = new Set(s); t.path(target).forEach((x) => n.add(x.id)); n.add(target); return n; }); }
+      if (sel) dc.search({ folder_id: sel, include_sub: sub, q: dq, status, sort: "drawing_no", dir: "asc", page, size: 25 }).then(setData).catch(() => {});
+    } catch (e) { setErr(apiError(e, "Could not move it.")); }
+    finally { setBusy(false); }
+  }
+  // Ctrl+X cuts the open folder (or the focused drawing row), Ctrl+V pastes into the open folder, Esc cancels.
+  useEffect(() => {
+    if (!isAdmin) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === "x") {
+        const rowId = el?.closest?.("tr[data-id]")?.getAttribute("data-id");
+        const row = rowId ? data?.items.find((x) => x.id === rowId) : undefined;
+        if (row) { e.preventDefault(); cutDrawing(row); }
+        else if (sel && t.byId.get(sel)) { e.preventDefault(); cutFolder(t.byId.get(sel)!); }
+      } else if ((e.ctrlKey || e.metaKey) && k === "v" && clip && sel) { e.preventDefault(); paste(sel); }
+      else if (k === "escape" && clip) setClip(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
   const node = (f: Folder) => {
     const kids = t.kids.get(f.id) ?? [];
     const open = openIds.has(f.id);
     return (
       <div key={f.id}>
-        <div className={`flex items-center rounded-md ${sel === f.id ? "bg-brand-50 text-brand-700" : "hover:bg-page"}`}>
+        <div className={`flex items-center rounded-md ${sel === f.id ? "bg-brand-50 text-brand-700" : "hover:bg-page"} ${clip?.kind === "folder" && clip.id === f.id ? "opacity-50 outline-1 outline-dashed outline-brand-300" : ""}`}>
           <button onClick={() => toggle(f.id)} className={`grid h-7 w-6 place-items-center text-ink-400 ${kids.length ? "" : "invisible"}`} aria-label={open ? "Collapse" : "Expand"}>
             <span style={{ transform: `rotate(${open ? 90 : 0}deg)` }} className="inline-block transition-transform">›</span>
           </button>
@@ -97,12 +170,31 @@ export default function Tree() {
             <div className="tr-actions">
               <button className={btnSm} onClick={() => { setEdit({ mode: "new", parent: cur.id, name: "" }); setDel(false); }}>+ Subfolder</button>
               <button className={btnSm} onClick={() => { setEdit({ mode: "rename", parent: cur.parent_id, name: cur.name }); setDel(false); }}>Rename</button>
+              <button className={btnSm} onClick={() => cutFolder(cur)} title="Cut this folder (Ctrl+X), then open the new place and Paste (Ctrl+V)">✂ Cut</button>
               <button className={btnSm} onClick={() => { setDel(true); setEdit(null); }}>Delete</button>
               <button className={btnPrimary} onClick={() => nav(`/upload?folder=${cur.id}`)}>Upload drawing here</button>
             </div>
           )}
         </div>
         <div className="px-4 pt-3"><ErrorLine>{err}</ErrorLine></div>
+        {msg && <div className="mx-4 mb-2 rounded-lg border border-ok/25 bg-ok-bg px-3 py-2 text-[13px] font-semibold text-ok">{msg}</div>}
+        {isAdmin && clip && (() => {
+          const why = pasteBlock(sel);
+          return (
+            <div className="dc-pop mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-brand-300 bg-brand-50 px-3 py-2.5 text-[13px]">
+              <span className="text-[16px]" aria-hidden>✂</span>
+              <span className="min-w-0 flex-1">
+                <b className="text-ink-900">{clip.kind === "folder" ? "Folder" : "Drawing"} “{clip.name}”</b> <span className="text-ink-500">is cut (from {clip.from}).</span>
+                <span className="block text-[12px] text-ink-500">Open the folder where it should go, then press <b>Paste here</b> or Ctrl+V. Esc cancels. Nothing moves until you paste.</span>
+              </span>
+              <button className={btnPrimary} disabled={busy || !!why} title={why ?? ""} onClick={() => paste(sel)}>
+                {busy ? "Moving…" : cur ? `Paste into “${cur.name}”` : "Paste here"}
+              </button>
+              {clip.kind === "folder" && <button className={btn} disabled={busy || !!pasteBlock(null)} title={pasteBlock(null) ?? ""} onClick={() => paste(null)}>Paste at top level</button>}
+              <button className={btn} disabled={busy} onClick={() => setClip(null)}>Cancel</button>
+            </div>
+          );
+        })()}
         {edit && (
           <div className="mx-4 mb-3 rounded-lg border border-line bg-page p-3">
             <p className="mb-2 text-[13px] font-semibold text-ink-900">{edit.mode === "new" ? `New folder ${edit.parent ? `inside ${t.path(edit.parent).map((f) => f.name).join(" › ")}` : "at the top level"}` : `Rename “${cur?.name}”`}</p>
@@ -143,13 +235,15 @@ export default function Tree() {
             </div>
             <div className="overflow-x-auto">
               <table className="tr-table">
-                <thead className="border-y border-line bg-brand-50/60"><tr><th className={th}>Drawing</th><th className={th}>Drawing no.</th>{sub && <th className={`${th} tr-c-folder`}>Folder</th>}<th className={th}>Rev</th><th className={th}>Status</th><th className={`${th} tr-c-upd`}>Updated</th></tr></thead>
+                <thead className="border-y border-line bg-brand-50/60"><tr><th className={th}>Drawing</th><th className={th}>Drawing no.</th>{sub && <th className={`${th} tr-c-folder`}>Folder</th>}<th className={th}>Rev</th><th className={th}>Status</th><th className={`${th} tr-c-upd`}>Updated</th>{isAdmin && <th className={th}><span className="sr-only">Cut</span></th>}</tr></thead>
                 <tbody className="divide-y divide-divider">
                   {data?.items.map((d) => (
-                    <tr key={d.id} onClick={() => nav(`/view/${d.id}`)} className="cursor-pointer hover:bg-hover">
-                      <td className={`${td} tr-name font-mono font-semibold text-ink-900`}>{d.drawing_no}</td><td className={`${td} font-mono`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
-                      {sub && <td className={`${td} tr-c-folder text-ink-400`}>{d.folder_path.split(" › ").slice(-1)[0]}</td>}
-                      <td className={`${td} font-mono`}>{revCell(d.rev_label)}</td><td className={td}><Pill s={d.status} /></td><td className={`${td} tr-c-upd whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
+                    <tr key={d.id} data-id={d.id} tabIndex={0} onClick={() => nav(`/view/${d.id}`)} onKeyDown={(e) => { if (e.key === "Enter") nav(`/view/${d.id}`); }}
+                      className={`cursor-pointer hover:bg-hover focus:bg-brand-50/60 focus:outline-none ${clip?.kind === "drawing" && clip.id === d.id ? "opacity-50" : ""}`}>
+                      <td className={`${td} tr-name font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]`}>{d.drawing_no}</td><td className={`${td} whitespace-nowrap font-mono text-[12.5px]`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
+                      {sub && <td className={`${td} tr-c-folder whitespace-nowrap text-ink-400`}>{d.folder_path.split(" › ").slice(-1)[0]}</td>}
+                      <td className={`${td} whitespace-nowrap font-mono`}>{revCell(d.rev_label)}</td><td className={`${td} whitespace-nowrap`}><Pill s={d.status} /></td><td className={`${td} tr-c-upd whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
+                      {isAdmin && <td className={`${td} whitespace-nowrap text-right`}><button className={btnSm} title="Cut this drawing (or focus the row and press Ctrl+X)" onClick={(e) => { e.stopPropagation(); cutDrawing(d); }}>✂ Cut</button></td>}
                     </tr>
                   ))}
                 </tbody>

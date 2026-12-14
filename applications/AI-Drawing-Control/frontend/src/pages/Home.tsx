@@ -88,7 +88,7 @@ export default function Home() {
         </div>
         <div className="p-4 pb-0"><ErrorLine>{err}</ErrorLine></div>
         <div className={`overflow-x-auto ${loading ? "opacity-60" : ""}`}>
-          <table className="w-full min-w-[960px]">
+          <table className="w-full min-w-[1040px]">
             <thead className="border-b border-line bg-brand-50/60">
               <tr>
                 <th className={th}>{sortBtn("drawing_no", "Drawing")}</th>
@@ -103,13 +103,19 @@ export default function Home() {
             <tbody className="divide-y divide-divider">
               {data?.items.map((d) => (
                 <tr key={d.id} className="hover:bg-hover">
-                  <td className={`${td} font-mono font-semibold text-ink-900`}>{d.drawing_no}{d.awaiting_me && <span className="ml-2 rounded bg-alert-bg px-1.5 py-0.5 font-sans text-[10px] font-bold text-alert">YOUR REVIEW</span>}</td>
-                  <td className={`${td} font-mono`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
-                  <td className={`${td} text-ink-400`}>{d.folder_path}</td>
-                  <td className={`${td} font-mono`}>{revCell(d.rev_label)}</td>
-                  <td className={td}><Pill s={d.status} /></td>
+                  <td className={`${td} min-w-[240px] max-w-[340px]`}>
+                    <div className="font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]">{d.drawing_no}</div>
+                    {d.awaiting_me && <span className="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-alert-bg px-2 py-0.5 text-[10.5px] font-semibold text-alert"><span className="h-1.5 w-1.5 rounded-full bg-alert" />Your review</span>}
+                  </td>
+                  <td className={`${td} whitespace-nowrap font-mono text-[12.5px]`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
+                  <td className={`${td} max-w-[220px]`} title={d.folder_path}>
+                    <div className="truncate text-ink-700">{d.folder_path.split(" › ").slice(-1)[0]}</div>
+                    {d.folder_path.includes(" › ") && <div className="truncate text-[11.5px] text-ink-400">{d.folder_path.split(" › ").slice(0, -1).join(" › ")}</div>}
+                  </td>
+                  <td className={`${td} whitespace-nowrap font-mono`}>{revCell(d.rev_label)}</td>
+                  <td className={`${td} whitespace-nowrap`}><Pill s={d.status} /></td>
                   <td className={`${td} whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
-                  <td className={`${td} text-right`}>
+                  <td className={`${td} whitespace-nowrap text-right`}>
                     <div className="flex justify-end gap-1.5">
                       <button className={btnSm} onClick={() => nav(`/view/${d.id}`)}>Open</button>
                       {isAdmin && status !== "deleted" && <button className={btnPrimarySm} onClick={() => setRevise(d.id)}>Revise</button>}

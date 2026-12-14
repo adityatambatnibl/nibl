@@ -129,6 +129,16 @@ async def rename_folder(folder_id: str, data: FolderRename, user: User = Depends
     return {"id": str(f.id), "name": f.name}
 
 
+class FolderMoveIn(BaseModel):
+    parent_id: str | None = None      # None = top level
+
+
+@router.post("/folders/{folder_id}/move")
+async def move_folder(folder_id: str, data: FolderMoveIn, user: User = Depends(dc_admin)):
+    f = await svc.move_folder(folder_id, data.parent_id, user)
+    return {"id": str(f.id), "parent_id": str(f.parent_id) if f.parent_id else None}
+
+
 @router.delete("/folders/{folder_id}", status_code=204)
 async def delete_folder(folder_id: str, user: User = Depends(dc_admin)):
     await svc.delete_folder(folder_id, user)
@@ -373,6 +383,16 @@ async def revise(
 
 class DeleteIn(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
+
+
+class MoveIn(BaseModel):
+    folder_id: str
+
+
+@router.post("/{drawing_id}/move")
+async def move_drawing(drawing_id: str, data: MoveIn, user: User = Depends(dc_admin)):
+    d = await svc.move_drawing(drawing_id, data.folder_id, user)
+    return {"id": str(d.id), "folder_id": str(d.folder_id)}
 
 
 @router.post("/{drawing_id}/delete", status_code=204)

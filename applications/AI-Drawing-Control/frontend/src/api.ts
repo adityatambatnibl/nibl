@@ -75,6 +75,8 @@ export const dc = {
   createFolder: (name: string, parent_id: string | null) => d(api.post(`${B}/folders`, { name, parent_id })),
   renameFolder: (id: string, name: string) => d(api.put(`${B}/folders/${id}`, { name })),
   deleteFolder: (id: string) => d(api.delete(`${B}/folders/${id}`)),
+  moveFolder: (id: string, parent_id: string | null) => d<{ id: string; parent_id: string | null }>(api.post(`${B}/folders/${id}/move`, { parent_id })),
+  moveDrawing: (id: string, folder_id: string) => d<{ id: string; folder_id: string }>(api.post(`${B}/${id}/move`, { folder_id })),
   upload: (form: FormData) => d<{ id: string }>(api.post(B, form)),
   mailPreview: (body: { file_name: string; drawing_id?: string; reviewer_ids: string[]; rev_label?: string; drawing_number?: string; rev_date?: string }) =>
     d<MailPreview>(api.post(`${B}/mail-preview`, body)),

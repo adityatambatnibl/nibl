@@ -181,7 +181,7 @@ const ACTION: Record<string, string> = {
   dc_drawing_deleted: "Deleted drawing", dc_drawing_imported: "Imported drawing", dc_drawing_restored: "Restored drawing",
   dc_drawing_confirmed: "Confirmed", dc_drawing_denied: "Denied", dc_drawing_approved: "Drawing approved",
   dc_reminder_sent: "Sent reminder", dc_email_list_added: "Added to Email List", dc_email_list_removed: "Removed from Email List",
-  dc_access_changed: "Changed drawing access", dc_drawing_folder_upload: "Taken in from the library folder",
+  dc_access_changed: "Changed drawing access", dc_drawing_folder_upload: "Taken in from the library folder", dc_folder_moved: "Moved folder", dc_drawing_moved: "Moved drawing",
   dc_audit_purged: "Deleted old audit entries",
 };
 
