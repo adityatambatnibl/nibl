@@ -11,7 +11,8 @@ One zip with a folder per project:
         NPD/database/...                       NPD/files/...
         AI-Drawing-Control/database/...        AI-Drawing-Control/files/...
         IT-Support/database/...                IT-Support/files/...  (only when installed)
-        DER/database/nibl_der.sql              DER/files/...         (norms, uploads, reports)
+        DER/database/nibl_der.sql              DER/files/...         (norms, uploads, DPR mails, reports)
+        Code/...                               the program files of NIBL-PORTAL (no passwords, no venv / node_modules)
 
   * database = plain-text SQL (pg_dump), restore with:  psql -U postgres -d <empty db> -f <file>.sql
   * .env files (passwords) are NEVER put in the zip.
@@ -24,6 +25,7 @@ One zip with a folder per project:
 Run by hand (as Administrator):
     portal\\backend\\venv\\Scripts\\python.exe scripts\\maintenance\\weekly_backup.py --backup-dir D:\\NIBL-BACKUPS
     add --no-mail to only build the zip.
+    add --check   to only test that every database can be dumped (nothing is zipped or mailed).
 """
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import traceback
+import urllib.parse
 import zipfile
 from datetime import datetime
 from email.message import EmailMessage
@@ -83,9 +86,41 @@ def db_name(value: str) -> str:
     return m.group(1) if m and "://" in (value or "") else (value or "")
 
 
+def url_conn(value: str) -> dict | None:
+    """postgresql+psycopg2://user:pass@host:port/db -> connection dict (None when it is not a postgres URL)."""
+    if "://" not in (value or "") or not value.split("://", 1)[0].startswith("postgres"):
+        return None
+    u = urllib.parse.urlsplit(value.replace("postgresql+psycopg2://", "postgresql://").replace("postgresql+asyncpg://", "postgresql://"))
+    return dict(user=urllib.parse.unquote(u.username or "postgres"), password=urllib.parse.unquote(u.password or ""),
+                host=u.hostname or "127.0.0.1", port=str(u.port or 5432))
+
+
+def _ver(path: str) -> tuple:
+    m = re.search(r"PostgreSQL[\\/](\d+)(?:\.(\d+))?", path)
+    return (int(m.group(1)), int(m.group(2) or 0)) if m else (0, 0)
+
+
 def find_pg_dump(pg_bin: str | None) -> str:
+    """pg_dump of the RUNNING PostgreSQL server first (an older or newer pg_dump can fail with 'version mismatch')."""
     cands = [str(Path(pg_bin) / "pg_dump.exe")] if pg_bin else []
-    cands += sorted(glob.glob(r"C:\Program Files\PostgreSQL\*\bin\pg_dump.exe"), reverse=True)
+    try:                                                    # Windows service "postgresql-x64-16" -> its bin folder
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services") as root:
+            i = 0
+            while True:
+                try:
+                    name = winreg.EnumKey(root, i); i += 1
+                except OSError:
+                    break
+                if name.lower().startswith("postgresql"):
+                    with winreg.OpenKey(root, name) as k:
+                        img = str(winreg.QueryValueEx(k, "ImagePath")[0])
+                    m = re.search(r'"?([^"]+\\bin)\\pg_ctl\.exe', img, re.I)
+                    if m:
+                        cands.insert(0, str(Path(m.group(1)) / "pg_dump.exe"))
+    except Exception:
+        pass
+    cands += sorted(glob.glob(r"C:\Program Files\PostgreSQL\*\bin\pg_dump.exe"), key=_ver, reverse=True)   # 16 before 9.6
     cands += [shutil.which("pg_dump") or ""]
     for c in cands:
         if c and Path(c).exists():
@@ -93,64 +128,188 @@ def find_pg_dump(pg_bin: str | None) -> str:
     raise RuntimeError("pg_dump.exe not found (give --pg-bin <PostgreSQL bin folder>).")
 
 
-def db_exists(psql: str, conn: dict, db: str) -> bool:
-    r = subprocess.run([psql, "-U", conn["user"], "-h", conn["host"], "-p", conn["port"], "-d", "postgres", "-tAc",
-                        f"select 1 from pg_database where datname='{db}'"], capture_output=True, text=True,
-                       env={**os.environ, "PGPASSWORD": conn["password"]}, timeout=60)
-    return r.stdout.strip() == "1"
+def _psql(pg_dump: str) -> str:
+    return str(Path(pg_dump).with_name("psql.exe" if pg_dump.lower().endswith(".exe") else "psql"))
 
 
-def build_zip(work: Path, zip_path: Path, pg_dump: str, conn: dict) -> tuple[list[str], list[str]]:
+def _run_psql(psql: str, conn: dict, db: str, sql: str) -> subprocess.CompletedProcess:
+    return subprocess.run([psql, "-U", conn["user"], "-h", conn["host"], "-p", conn["port"], "-d", db, "-tAc", sql],
+                          capture_output=True, text=True, env={**os.environ, "PGPASSWORD": conn["password"]}, timeout=60)
+
+
+def candidate_conns(env: dict, key: str) -> list[dict]:
+    """Who to log in as: the project's own database URL first, then the portal DB_* account, then every other
+    project's URL (all projects normally share one PostgreSQL)."""
+    out = []
+    own = url_conn(env.get(key, "")) or url_conn(env.get("DATABASE_URL", ""))
+    if own:
+        out.append(own)
+    p = read_env(ROOT / "portal/backend/.env")
+    if p.get("DB_PASSWORD") or p.get("DB_USER"):
+        out.append(dict(user=p.get("DB_USER") or "postgres", host=p.get("DB_HOST") or "127.0.0.1", port=p.get("DB_PORT") or "5432",
+                        password=p.get("DB_PASSWORD", "")))
+    for _, f, k, _ in PROJECTS:
+        c = url_conn(read_env(ROOT / f).get(k, ""))
+        if c:
+            out.append(c)
+    seen, uniq = set(), []
+    for c in out:
+        t = (c["user"], c["host"], c["port"], c["password"])
+        if t not in seen:
+            seen.add(t); uniq.append(c)
+    return uniq
+
+
+def connect_for(psql: str, conns: list[dict], db: str) -> tuple[dict | None, str]:
+    """The first login that can open database `db` -> (conn, ''), or (None, the last error)."""
+    err = "no database login found in the .env files"
+    for c in conns:
+        try:
+            r = _run_psql(psql, c, db, "select 1")
+        except Exception as exc:
+            err = str(exc); continue
+        if r.returncode == 0 and r.stdout.strip() == "1":
+            return c, ""
+        err = (r.stderr or r.stdout).strip()[:300]
+    return None, err
+
+
+def dump_db(pg_dump: str, conn: dict, db: str, sql: Path) -> str:
+    """Plain SQL text dump; '' when OK, otherwise the error."""
+    r = subprocess.run([pg_dump, "-U", conn["user"], "-h", conn["host"], "-p", conn["port"], "-Fp", "--no-owner",
+                        "--encoding=UTF8", "-f", str(sql), db],
+                       capture_output=True, text=True, env={**os.environ, "PGPASSWORD": conn["password"]}, timeout=3600)
+    if r.returncode != 0 or not sql.exists():
+        return f"pg_dump failed: {(r.stderr or r.stdout).strip()[:500]}"
+    with open(sql, "r", encoding="utf-8", errors="replace") as f:
+        head = f.read(4000)
+    if "PostgreSQL database dump" not in head:
+        return "pg_dump wrote an empty / unknown file"
+    return ""
+
+
+def table_count(psql: str, conn: dict, db: str) -> str:
+    try:
+        r = _run_psql(psql, conn, db, "select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')")
+        return r.stdout.strip() if r.returncode == 0 else "?"
+    except Exception:
+        return "?"
+
+
+def data_folder(name: str, env: dict, default: str | None) -> Path | None:
+    if name == "DER" and env.get("STORAGE_DIR"):                  # DER may keep its data elsewhere (STORAGE_DIR in its .env)
+        p = Path(env["STORAGE_DIR"])
+        return p if p.is_absolute() else (ROOT / "applications/DER/backend" / p).resolve()
+    return (ROOT / default) if default else None
+
+
+# program files: everything except passwords, installed packages, data (already in the project folders), logs and builds
+CODE_SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__", ".git", "data", "logs", "target", ".local-pgsql", "tools",
+                  "dist", "build", ".pytest_cache", ".mypy_cache"}
+CODE_SKIP_FILES = re.compile(r"(^\.env$|^\.env\.(?!example)|\.(log|pyc|dump|zip|rar|7z)$|token.*\.json$|credentials.*\.json$|"
+                             r"^deploy-config\.ps1$|^deploy-state\.json$)", re.I)
+CODE_MAX_FILE = 20 * 1048576
+
+
+def add_code(z: zipfile.ZipFile, top: str) -> str:
+    n, size = 0, 0
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in CODE_SKIP_DIRS and not d.startswith("code-before-")]
+        for fn in filenames:
+            f = Path(dirpath) / fn
+            if CODE_SKIP_FILES.search(fn):
+                continue
+            try:
+                st = f.stat()
+                if st.st_size > CODE_MAX_FILE:
+                    continue
+                z.write(f, f"{top}/Code/{f.relative_to(ROOT).as_posix()}")
+                n += 1; size += st.st_size
+            except OSError:
+                continue
+    return f"Code: {n} program files ({size / 1048576:.1f} MB) - no passwords (.env), no venv / node_modules"
+
+
+def build_zip(work: Path, zip_path: Path, pg_dump: str) -> tuple[list[str], list[str]]:
     """Returns (summary lines, problems). Problems do not stop the backup of the other projects."""
     summary, problems = [], []
-    psql = str(Path(pg_dump).with_name("psql.exe" if pg_dump.lower().endswith(".exe") else "psql"))
+    psql = _psql(pg_dump)
     stamp = datetime.now()
     top = f"NIBL_Weekly_Backup_{stamp:%Y-%m-%d}"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
         for name, env_file, key, data_dir in PROJECTS:
             env = read_env(ROOT / env_file)
             db = db_name(env.get(key, "")) or DEFAULT_DB.get(name, "")
-            installed = (ROOT / env_file).exists() or (data_dir and (ROOT / data_dir).exists())
+            folder = data_folder(name, env, data_dir)
+            installed = (ROOT / env_file).exists() or (folder is not None and folder.exists())
             if not installed:
                 continue
             # database -> plain SQL text
             if db:
-                exists = db_exists(psql, conn, db) if Path(psql).exists() else True   # no psql: let pg_dump report it
-                if not exists:
+                conn, err = connect_for(psql, candidate_conns(env, key), db) if Path(psql).exists() else (None, "psql.exe not found")
+                if conn is None:
                     if name != "IT-Support":
-                        problems.append(f"{name}: database {db} not found")
+                        problems.append(f"{name}: cannot open database {db}: {err}")
                 else:
                     sql = work / f"{db}.sql"
-                    r = subprocess.run([pg_dump, "-U", conn["user"], "-h", conn["host"], "-p", conn["port"], "-Fp",
-                                        "--no-owner", "--encoding=UTF8", "-f", str(sql), db],
-                                       capture_output=True, text=True, env={**os.environ, "PGPASSWORD": conn["password"]}, timeout=3600)
-                    if r.returncode != 0 or not sql.exists():
-                        problems.append(f"{name}: pg_dump of {db} failed: {r.stderr.strip()[:500]}")
+                    e = dump_db(pg_dump, conn, db, sql)
+                    if e:
+                        problems.append(f"{name}: database {db}: {e}")
                     else:
                         z.write(sql, f"{top}/{name}/database/{db}.sql")
-                        summary.append(f"{name}: database {db} ({sql.stat().st_size / 1048576:.1f} MB as SQL text)")
-                        sql.unlink()
+                        summary.append(f"{name}: database {db} - {table_count(psql, conn, db)} tables "
+                                       f"({sql.stat().st_size / 1048576:.1f} MB as SQL text)")
+                    sql.unlink(missing_ok=True)
             # files
-            if data_dir and (ROOT / data_dir).exists():
+            if folder is not None and folder.exists():
                 n, size = 0, 0
-                for f in sorted((ROOT / data_dir).rglob("*")):
+                for f in sorted(folder.rglob("*")):
                     if not f.is_file():
                         continue
                     try:
-                        z.write(f, f"{top}/{name}/files/{f.relative_to(ROOT / data_dir).as_posix()}")
+                        z.write(f, f"{top}/{name}/files/{f.relative_to(folder).as_posix()}")
                         n += 1; size += f.stat().st_size
                     except OSError as exc:        # e.g. an Excel file open on the server
-                        problems.append(f"{name}: could not read {f.relative_to(ROOT)} ({exc})")
-                summary.append(f"{name}: {n} files ({size / 1048576:.1f} MB) from {data_dir.replace('/', chr(92))}")
+                        problems.append(f"{name}: could not read {f} ({exc})")
+                summary.append(f"{name}: {n} files ({size / 1048576:.1f} MB) from {folder}")
+        summary.append(add_code(z, top))
         readme = (f"NIBL weekly backup - {stamp:%d-%b-%Y %H:%M} - server {socket.gethostname()}\r\n\r\n"
                   "One folder per project:\r\n  <Project>/database/<db>.sql   PostgreSQL data as SQL text\r\n"
-                  "  <Project>/files/...           files the application stored (images, PDF, Excel ...)\r\n\r\n"
+                  "  <Project>/files/...           files the application stored (images, PDF, Excel ...)\r\n"
+                  "  Code/...                      the program files (passwords / .env are NOT included)\r\n\r\n"
                   "Restore a database: create an empty database, then\r\n"
                   "  psql -U postgres -h 127.0.0.1 -d <db> -f <db>.sql\r\n"
                   "Restore files: copy <Project>/files/* back into applications\\<Project>\\data\\\r\n"
                   "Passwords (.env files) are not in this backup on purpose.\r\n\r\n" + "\r\n".join(summary))
         z.writestr(f"{top}/README.txt", readme)
     return summary, problems
+
+
+def check_only(pg_dump: str) -> int:
+    """--check: dump every database into a temp folder (nothing kept, nothing mailed) and print the result."""
+    psql, bad = _psql(pg_dump), 0
+    print(f"pg_dump: {pg_dump}")
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, env_file, key, data_dir in PROJECTS:
+            env = read_env(ROOT / env_file)
+            db = db_name(env.get(key, "")) or DEFAULT_DB.get(name, "")
+            folder = data_folder(name, env, data_dir)
+            if not ((ROOT / env_file).exists() or (folder is not None and folder.exists())) or not db:
+                continue
+            conn, err = connect_for(psql, candidate_conns(env, key), db)
+            if conn is None:
+                if name == "IT-Support":
+                    continue
+                print(f"  FAIL  {name:<20} {db}: {err}"); bad += 1; continue
+            sql = Path(tmp) / f"{db}.sql"
+            e = dump_db(pg_dump, conn, db, sql)
+            if e:
+                print(f"  FAIL  {name:<20} {db}: {e}"); bad += 1
+            else:
+                print(f"  OK    {name:<20} {db}: {table_count(psql, conn, db)} tables, {sql.stat().st_size / 1048576:.1f} MB SQL "
+                      f"(login {conn['user']}@{conn['host']}:{conn['port']})")
+            sql.unlink(missing_ok=True)
+    return 1 if bad else 0
 
 
 def split_zip(full: Path, out_dir: Path, part_bytes: int) -> tuple[list[Path], list[str]]:
@@ -226,7 +385,10 @@ def main() -> int:
     ap.add_argument("--backup-dir", default=r"D:\NIBL-BACKUPS")
     ap.add_argument("--pg-bin")
     ap.add_argument("--no-mail", action="store_true")
+    ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
+    if a.check:
+        return check_only(find_pg_dump(a.pg_bin))
     out_dir = Path(a.backup_dir) / "weekly"
     out_dir.mkdir(parents=True, exist_ok=True)
     log_file = out_dir / "weekly_backup.log"
@@ -236,13 +398,11 @@ def main() -> int:
     problems: list[str] = []
     try:
         log.info("Weekly backup started (%s)", ROOT)
-        p = read_env(ROOT / "portal/backend/.env")
-        conn = dict(user=p.get("DB_USER") or "postgres", host=p.get("DB_HOST") or "127.0.0.1", port=p.get("DB_PORT") or "5432",
-                    password=p.get("DB_PASSWORD", ""))
         pg_dump = find_pg_dump(a.pg_bin)
+        log.info("pg_dump: %s", pg_dump)
         full = out_dir / f"NIBL_Weekly_Backup_{start:%Y-%m-%d_%H%M}.zip"
         with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
-            summary, problems = build_zip(Path(tmp), full, pg_dump, conn)
+            summary, problems = build_zip(Path(tmp), full, pg_dump)
         size_mb = full.stat().st_size / 1048576
         log.info("Zip ready: %s (%.1f MB)", full, size_mb)
         for x in problems:

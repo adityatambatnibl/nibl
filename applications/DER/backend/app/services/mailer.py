@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import mimetypes
 import logging
 import smtplib
 from email.message import EmailMessage
@@ -15,12 +16,16 @@ log = logging.getLogger("der.mail")
 
 def send(to, cc, subject, html_body, attachments=(), save_copy_dir: Path | None = None, inline: dict | None = None) -> None:
     to, cc = [x for x in to if x], [x for x in (cc or []) if x and x not in to]
+    if settings.DEV_REDIRECT_MAIL_TO.strip() and settings.ENVIRONMENT.lower() != "production":   # test PC only - never on the server
+        subject = f"[TEST - real: {', '.join(to + cc) or '-'}] {subject}"
+        to, cc = [settings.DEV_REDIRECT_MAIL_TO.strip()], []
     msg = EmailMessage()
     msg["From"] = formataddr((settings.MAIL_SENDER_NAME, settings.MAIL_USER))
     msg["To"] = ", ".join(to)
     if cc:
         msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
+    msg["X-NIBL-DER"] = "1"          # marks DER's own mails, so the DPR mail check never reads them as a DPR mail
     msg.set_content("Please open this mail in an HTML-capable mail client.")
     msg.add_alternative(html_body, subtype="html")
     for cid, path in (inline or {}).items():
@@ -29,8 +34,11 @@ def send(to, cc, subject, html_body, attachments=(), save_copy_dir: Path | None 
             msg.get_payload()[1].add_related(path.read_bytes(), maintype="image", subtype=path.suffix.lstrip(".").replace("jpg", "jpeg"),
                                              cid=f"<{cid}>", filename=path.name, disposition="inline")
     for p in attachments:
-        msg.add_attachment(Path(p).read_bytes(), maintype="application",
-                           subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=Path(p).name)
+        ctype = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
+        if str(p).lower().endswith(".xlsx"):
+            ctype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        main, sub = ctype.split("/", 1)
+        msg.add_attachment(Path(p).read_bytes(), maintype=main, subtype=sub, filename=Path(p).name)
     if save_copy_dir:
         save_copy_dir.mkdir(parents=True, exist_ok=True)
         copy = html_body

@@ -18,7 +18,17 @@ def stop_text(st: pd.DataFrame) -> str:
     return "; ".join(f"({hrs_txt(r.stop_min / 60)}) {r.stop_code} – {r.stop_desc.title()}" for r in g.itertuples())
 
 
+def manual_machines(dpr) -> set:
+    """Machine Nos whose machine name is 'MANUAL' (hand work booked on a dummy machine) - not counted in any report."""
+    if "machine_name" not in dpr.columns:
+        return set()
+    return set(dpr.loc[dpr["machine_name"].fillna("").astype(str).str.strip().str.upper() == "MANUAL", "machine_no"])
+
+
 def prepare(dpr, stops, N, machine_dept, rd, label=lambda m: m):
+    manual = manual_machines(dpr)
+    dpr = dpr[~dpr["machine_no"].isin(manual)]
+    stops = stops[~stops["machine_no"].isin(manual)]
     d = dpr[dpr["date"] == rd].copy()
     s = stops[(stops["date"] == rd) | stops.cap.isin(dpr.loc[dpr["date"] == rd, "entry_no"])].copy()   # + lines linked to today's entries
     d["machine_key"] = d.machine_no.map(mkey)
@@ -93,14 +103,21 @@ def operator_report(d, s, history_daily):
     ps = ps[ps.count_h > 0]
     sec["below"] = sec.section.map((ps.earned_h / ps.count_h * 100 < config.AMBER_MIN).groupby(level=0).sum()).fillna(0).astype(int)
     plant = c.earned_h.sum() / c.count_h.sum() * 100 if c.count_h.sum() else np.nan
-    bottom = po.nsmallest(10, "prod")
-    bottom_rows = (o[o.emp_id.isin(bottom.emp_id) & (o.status == "COUNTED")]
-                   .merge(bottom[["emp_id", "prod"]].rename(columns={"prod": "day_prod"}), on="emp_id")
-                   .sort_values(["day_prod", "emp_id", "shift", "machine_no"]))
+    bottom_rows = bottom_summary(o)
     rep_rows = pd.DataFrame([{"operator": po.set_index("emp_id").operator.get(e, e), "section": po.set_index("emp_id").section.get(e, ""),
                               **{dd.strftime("%d-%b"): v for dd, v in vals}} for e, vals in repeat.items()])
     return dict(rows=o, per_op=po, sections=sec, plant=plant, below=below, bottom_rows=bottom_rows, repeat=rep_rows,
                 repeat_days=days, no_norm=int((o.status == "NO NORM").sum()), not_counted=int((o.status == "NOT COUNTED").sum()))
+
+
+def bottom_summary(o) -> pd.DataFrame:
+    """Bottom 10 = one line per operator: his WORST entry of the day (lowest productivity %).
+    The 10 operators with the lowest worst entry are shown, lowest first; 'Day productivity %' = that worst entry's %."""
+    c = o[(o.status == "COUNTED") & o["prod"].notna()]
+    if c.empty:
+        return c.assign(day_prod=pd.Series(dtype=float))
+    worst = c.loc[c.groupby("emp_id")["prod"].idxmin()].sort_values(["prod", "hours"], ascending=[True, False]).head(10)
+    return worst.assign(day_prod=worst["prod"]).reset_index(drop=True)
 
 
 def daily_operator_productivity(d) -> pd.DataFrame:
@@ -111,8 +128,9 @@ def daily_operator_productivity(d) -> pd.DataFrame:
 # ---------------------------------------------------------------- Report 2
 def machine_report(d, s):
     is_mac = lambda m: str(m).upper().startswith(("MAC", "MCH"))
-    t = d[d.machine_no.map(is_mac)]
-    s = s[s.machine_no.map(is_mac)]
+    # .astype(bool): with 0 rows the mask is an empty object Series and pandas would pick COLUMNS (no columns left)
+    t = d[d.machine_no.map(is_mac).astype(bool)]
+    s = s[s.machine_no.map(is_mac).astype(bool)]
     rows = []
     for m in sorted(set(t.machine_no) | set(s.machine_no)):
         tm, sm = t[t.machine_no == m], s[s.machine_no == m]

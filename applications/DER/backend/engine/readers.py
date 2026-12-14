@@ -42,7 +42,10 @@ def find_table(path: Path, required: list[str], prefer_sheet: str | None = None)
             row = raw.iloc[i]
             if str(row.iloc[0]).strip().lower() == "hide":
                 continue
-            labels = {str(v).strip(): j for j, v in row.items() if pd.notna(v)}
+            labels = {}
+            for j, v in row.items():
+                if pd.notna(v):
+                    labels.setdefault(str(v).strip(), j)          # a repeated header keeps its first column
             if all(r in labels for r in required):
                 t = raw.iloc[i + 1:, list(labels.values())].copy()
                 t.columns = list(labels.keys())
@@ -53,6 +56,15 @@ def find_table(path: Path, required: list[str], prefer_sheet: str | None = None)
 
 def _col(t, name):
     return t[name] if name in t.columns else pd.Series(np.nan, index=t.index)
+
+
+def remark_column(columns) -> str | None:
+    """The DPR column with the casual worker IDs - found by its header wherever it is (first, middle or last column).
+    'remarks', 'Remarks', 'REMARK', 'Remarks:', 'Remark (Worker ID)' all count."""
+    for c in columns:
+        if "".join(ch for ch in str(c).lower() if ch.isalpha()).startswith("remark"):
+            return c
+    return None
 
 
 def read_dpr(path: Path) -> pd.DataFrame:
@@ -73,11 +85,15 @@ def read_dpr(path: Path) -> pd.DataFrame:
         "run_min": pd.to_numeric(_col(t, "Run Time"), errors="coerce").fillna(0.0),
         "emp_id": _col(t, "Employee ID").map(code),
         "emp_name": _col(t, "Employee Name").map(code).str.strip(),
+        # new column (Dec 2026): the DPR filler writes the casual / contract Worker ID here (cv1, CV0001 ...)
+        "remark": _col(t, remark_column(t.columns) or "Remarks").map(code).str.strip(),
     })
     d = d[d["date"].notna() & (d["machine_no"] != "")].copy()
     d["shift"] = d["shift"].where(d["shift"].isin(["A", "B", "C"]), "")
     d.loc[d["uom"] == "TH", ["good", "ng"]] *= config.TH_TO_NOS
-    return d.reset_index(drop=True)
+    d = d.reset_index(drop=True)
+    d.attrs["remark_column"] = remark_column(t.columns)      # None = the DPR has no Remarks column
+    return d
 
 
 def read_stops(path: Path) -> pd.DataFrame:

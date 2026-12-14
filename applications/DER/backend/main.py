@@ -17,20 +17,21 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.auth import ROLE_LABEL, User, current_user, need
-from app.db import Base, SessionLocal, engine, get_db
+from app.db import Base, SessionLocal, engine, get_db, upgrade_schema
 from app.models import Approval, Upload
-from app.services import alerts, hr_mail, kv, reports, workers
+from app.services import alerts, hr_mail, intake, kv, reports, workers
 from app.settings import settings
 from engine import config
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("apscheduler").setLevel(logging.WARNING)   # the mail check runs every 5 s - keep the log readable
 log = logging.getLogger("der")
 scheduler = None
 
@@ -50,6 +51,7 @@ def _job(fn, name):
 async def lifespan(app: FastAPI):
     global scheduler
     Base.metadata.create_all(bind=engine)           # creates DER tables only if missing
+    upgrade_schema()                                 # new columns on existing tables (never drops data)
     for sub in ("uploads", "reports", "norms", "assets"):
         (settings.data_dir / sub).mkdir(parents=True, exist_ok=True)
     # Logos used in mails ship with the code (engine/assets); copied into data/assets when missing
@@ -64,8 +66,7 @@ async def lifespan(app: FastAPI):
         from apscheduler.triggers.cron import CronTrigger
         hh, mm = (int(x) for x in settings.HR_MAIL_TIME.split(":"))
         scheduler = BackgroundScheduler(timezone=settings.SCHEDULER_TIMEZONE)
-        scheduler.add_job(_job(reports.check_mail_approvals, "Approval mail check"), "interval", seconds=settings.APPROVAL_CHECK_SECONDS,
-                          id="approvals", coalesce=True, max_instances=1)
+        scheduler.add_job(intake.job_runner, "interval", seconds=intake.CHECK_EVERY_SECONDS, id="dpr_mail", coalesce=True, max_instances=1)
         scheduler.add_job(_job(hr_mail.daily, "HR daily mail"), CronTrigger(hour=hh, minute=mm), id="hr_mail",
                           coalesce=True, max_instances=1, misfire_grace_time=12 * 3600)
         scheduler.start()
@@ -280,6 +281,86 @@ def approve(ref: str, u: User = Depends(need("admin")), db: Session = Depends(ge
     return reports.approve(db, ref, u)
 
 
+class Decision(BaseModel):
+    choice: str            # ok | data | format
+    reason: str = ""
+
+
+@api.post("/approvals/{ref}/decide")
+def decide(ref: str, body: Decision, u: User = Depends(need("admin")), db: Session = Depends(get_db)):
+    return reports.decide(db, ref, body.choice, body.reason, u.email, "button")
+
+
+# ── approval checklist page (opened from the [APPROVAL] mail; the secret in the link replaces the sign-in) ──
+def _review_check(ref: str, t: str, db: Session) -> Approval:
+    import hmac as _hm
+    a = db.get(Approval, ref)
+    if not a or not _hm.compare_digest(t or "", reports.review_token(ref)):
+        raise HTTPException(404, "This link is not valid.")
+    return a
+
+
+def _page(title: str, inner: str) -> HTMLResponse:
+    return HTMLResponse(
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{title}</title><style>body{{margin:0;background:#EEF0F3;font-family:Segoe UI,Arial,sans-serif;color:#222}}"
+        ".card{max-width:640px;margin:32px auto;background:#fff;border:1px solid #D9DDE3;border-top:5px solid #B51F18;border-radius:12px;padding:22px 26px}"
+        "h1{font-size:20px;color:#B51F18;margin:0 0 4px}.m{color:#666;font-size:13px}.opt{display:block;border:1px solid #D9DDE3;border-left:6px solid var(--c);"
+        "border-radius:8px;padding:11px 14px;margin:10px 0;cursor:pointer}.opt input{margin-right:10px;transform:scale(1.25)}.opt b{color:var(--c)}"
+        "textarea{width:100%;box-sizing:border-box;min-height:80px;border:1px solid #C9CED6;border-radius:8px;padding:9px;font:inherit}"
+        "button{background:#B51F18;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-weight:700;font-size:14px;cursor:pointer}"
+        ".ok{background:#EAF7ED;border:1px solid #BCE2C6;color:#205E31;padding:12px;border-radius:8px}"
+        ".err{background:#FFF0EF;border:1px solid #F2C8C5;color:#A51B15;padding:12px;border-radius:8px}a{color:#B51F18}</style></head>"
+        f"<body><div class='card'>{inner}</div></body></html>")
+
+
+def _who(db: Session) -> str:
+    ap = kv.recipients(db)["approver"]
+    return ap[0] if len(ap) == 1 else "approver (mail link)"
+
+
+@api.get("/review/{ref}", response_class=HTMLResponse)
+def review_page(ref: str, t: str = "", c: str = "", db: Session = Depends(get_db)):
+    import html as h
+    a = _review_check(ref, t, db)
+    head = (f"<h1>Report approval</h1><div class='m'>{h.escape(a.subject)}<br>Reference {a.ref} &middot; "
+            f"<a href='{a.ref}/report?t={h.escape(t)}' target='_blank'>open the report</a></div>")
+    if a.status != "pending":
+        st = {"sent": "already APPROVED and sent", "data_issue": "already marked: issue in the DATA",
+              "format_issue": "already marked: issue in the FORMATTING", "replaced": "replaced by a newer upload"}.get(a.status, a.status)
+        why = f"<br><b>Reason:</b> {h.escape(a.reason)}" if a.reason else ""
+        return _page("Report approval", head + f"<p class='ok'>This report is {st}.{why}</p>")
+    opts = "".join(
+        f"<label class='opt' style='--c:{col}'><input type='radio' name='choice' value='{k}' {'checked' if k == c else ''} required>"
+        f"<b>{n}. {h.escape(tt)}</b><div class='m' style='margin-left:28px'>{h.escape(hh)}</div></label>"
+        for n, (k, (tt, hh, col)) in enumerate(reports.CHOICES.items(), 1))
+    go = f"To: {', '.join(a.to_list) or '-'} | Cc: {', '.join(a.cc_list) or '-'}"
+    form = (f"<form method='post' action='{a.ref}'><input type='hidden' name='t' value='{h.escape(t)}'>{opts}"
+            f"<div class='m' style='margin:4px 0 12px'>If OK it goes to {h.escape(go)}</div>"
+            "<label><b>Reason</b> <span class='m'>(needed for 2 and 3)</span></label>"
+            "<textarea name='reason' placeholder='e.g. Machine MAC-12 shows 0 production - stop codes missing in NAV'></textarea>"
+            "<p><button type='submit'>Submit</button></p></form>")
+    return _page("Report approval", head + form)
+
+
+@api.post("/review/{ref}", response_class=HTMLResponse)
+def review_submit(ref: str, t: str = Form(""), choice: str = Form(""), reason: str = Form(""), db: Session = Depends(get_db)):
+    import html as h
+    a = _review_check(ref, t, db)
+    back = f"<p><a href='{a.ref}?t={h.escape(t)}&c={h.escape(choice)}'>&larr; back</a></p>"
+    try:
+        r = reports.decide(db, ref, choice, reason, _who(db), "mail")
+    except HTTPException as e:
+        return _page("Report approval", f"<h1>Report approval</h1><p class='err'>{h.escape(str(e.detail))}</p>{back}")
+    return _page("Report approval", f"<h1>Done</h1><p class='ok'>{h.escape(r['message'])}</p><p class='m'>You can close this page.</p>")
+
+
+@api.get("/review/{ref}/report", response_class=HTMLResponse)
+def review_report(ref: str, t: str = "", db: Session = Depends(get_db)):
+    a = _review_check(ref, t, db)
+    return HTMLResponse(config.from_db(a.html_path).read_text(encoding="utf-8"))
+
+
 @api.get("/approvals/{ref}/preview")
 def preview(ref: str, u: User = Depends(need("viewer", "uploader")), db: Session = Depends(get_db)):
     a = db.get(Approval, ref)
@@ -337,6 +418,49 @@ def put_recipients(data: dict, u: User = Depends(need("admin")), db: Session = D
 def norms_info(u: User = Depends(need("admin"))):
     p = config.NORMS_FILE
     return {"exists": p.exists(), "name": p.name, "modified": datetime.fromtimestamp(p.stat().st_mtime).isoformat() if p.exists() else None}
+
+
+class IntakeIn(BaseModel):
+    enabled: bool = True
+    senders: list[str]
+    start: str = "09:00"
+    end: str = "17:30"
+
+
+@api.get("/settings/intake")
+def get_intake(u: User = Depends(need("admin")), db: Session = Depends(get_db)):
+    return intake.status(db)
+
+
+@api.put("/settings/intake")
+def put_intake(data: IntakeIn, u: User = Depends(need("admin")), db: Session = Depends(get_db)):
+    import re
+    senders = list(dict.fromkeys(x.strip().lower() for x in data.senders if x.strip()))
+    if not senders:
+        raise HTTPException(400, "Enter at least one DPR sender e-mail.")
+    bad = [x for x in senders if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", x)]
+    if bad:
+        raise HTTPException(400, f"Not a valid e-mail: {', '.join(bad)}")
+    for t in (data.start, data.end):
+        if not re.match(r"^([01]?\d|2[0-3]):[0-5]\d$", t.strip()):
+            raise HTTPException(400, "Times as HH:MM, e.g. 09:00 and 17:30.")
+    if tuple(map(int, data.start.split(":"))) >= tuple(map(int, data.end.split(":"))):
+        raise HTTPException(400, "The start time must be before the end time.")
+    new = {"enabled": data.enabled, "senders": senders, "start": data.start.strip().zfill(5), "end": data.end.strip().zfill(5)}
+    kv.put(db, "intake", new)
+    workers.log(db, u.name, "Settings", "Updated", "DPR mail check",
+                f"senders {', '.join(senders)}, {new['start']}-{new['end']}, {'on' if new['enabled'] else 'off'}"); db.commit()
+    return {"message": f"Saved: DER reads mails from {', '.join(senders)} every day {new['start']}-{new['end']}" + ("" if new["enabled"] else " (switched OFF)") + "."}
+
+
+@api.post("/settings/intake/check")
+def intake_now(u: User = Depends(need("admin")), db: Session = Depends(get_db)):
+    try:
+        return intake.check(db, force=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(400, f"Mail check failed: {exc}")
 
 
 @api.post("/settings/norms")

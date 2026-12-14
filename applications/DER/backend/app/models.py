@@ -93,6 +93,7 @@ class Approval(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_via: Mapped[str] = mapped_column(String(20), nullable=False, default="")    # mail | button
     upload_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")   # why "data issue" / "formatting issue"
     summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
 

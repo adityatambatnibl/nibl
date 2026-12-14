@@ -27,16 +27,16 @@ class Settings(BaseSettings):
     MAIL_PASSWORD: str = ""
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
-    IMAP_HOST: str = "imap.gmail.com"
+    IMAP_HOST: str = "imap.gmail.com"           # DER reads the DPR mails from MAIL_USER's mailbox
     MAIL_SENDER_NAME: str = "NIBL Production Reports"
     EMAIL_ENABLED: bool = True
     DRY_RUN: bool = False                      # build everything, send nothing (copies are still saved)
+    # Test PC only (set by scripts\TEST-DER-ON-THIS-PC.bat, never on the server): every mail goes ONLY to this address.
+    DEV_REDIRECT_MAIL_TO: str = ""
 
     # Jobs
     SCHEDULER_ENABLED: bool = True
     SCHEDULER_TIMEZONE: str = "Asia/Kolkata"
-    APPROVAL_CHECK_SECONDS: int = 60           # read "ok" replies while reports wait for approval
-    APPROVAL_WORDS: str = "ok,okay,approved"
     HR_MAIL_TIME: str = "09:30"                # daily worker-master mail (yesterday's changes)
 
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"

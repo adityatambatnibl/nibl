@@ -24,3 +24,10 @@ def get_db():
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def upgrade_schema() -> None:
+    """Columns added after the first release. Idempotent, never drops or changes data."""
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text("ALTER TABLE IF EXISTS approvals ADD COLUMN IF NOT EXISTS reason TEXT NOT NULL DEFAULT ''"))

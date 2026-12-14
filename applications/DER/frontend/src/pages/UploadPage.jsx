@@ -10,7 +10,7 @@ import Icon from "../components/Icon";
 
 const LABEL = { row: "Row", entry_no: "Entry No.", shift: "Shift", section: "Department", machine_no: "Machine", machine_name: "Machine name",
     item_no: "Part No.", item_name: "Part name", op_no: "Operation", good: "OK Qty", ng: "Rejection", run_min: "Run (min)",
-    emp_id: "Employee ID", emp_name: "Employee name", changed: "Changed" };
+    emp_id: "Employee ID", emp_name: "Employee name", remark: "Remark (Worker ID)", changed: "Changed" };
 
 function Drop({ label, file, onFile }) {
     const [over, setOver] = useState(false);
@@ -102,7 +102,7 @@ export default function UploadPage({ me }) {
                     <div className="kpi grey"><div className="l">Stop code entries</div><div className="v">{up.kpi.stops.toLocaleString()}</div></div>
                     <div className="kpi grey"><div className="l">Changed on screen</div><div className="v">{up.kpi.changed}</div></div>
                 </div>
-                {up.note && <div className="alert warn"><Icon name="alert" /> {up.note}</div>}
+                {up.note && <div className="alert warn" style={{ whiteSpace: "pre-line" }}><Icon name="alert" /> {up.note}</div>}
                 {up.already_sent && <div className="alert warn">Reports for {fmtDay(up.report_date)} were already sent once. Submitting again sends a new version for approval.</div>}
 
                 <div className="panel">

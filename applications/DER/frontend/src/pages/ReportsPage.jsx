@@ -1,11 +1,18 @@
-// Reports: every report sent for approval (approve & send here, or reply "ok" to the mail), the Excel files, and the uploads.
+// Reports: every report sent for approval (3-choice checklist here or in the approval mail), the Excel files, and the uploads.
 import { useCallback, useEffect, useState } from "react";
 import { api, download, openHtml } from "../api";
 import { Alerts } from "../components/Alerts";
 import { fmtDate, fmtDay } from "../format";
 import Icon from "../components/Icon";
+import Modal from "../components/Modal";
 
-const STATUS = { pending: "Waiting for approval", sent: "Sent to HODs", replaced: "Replaced by a newer version" };
+const STATUS = { pending: "Waiting for approval", sent: "Sent to HODs", replaced: "Replaced by a newer version",
+    data_issue: "Not OK – data issue (sent to DPR filler)", format_issue: "Not OK – formatting issue (sent to developer)" };
+const CHOICES = [
+    ["ok", "1. Report is OK", "Send it to the report recipients"],
+    ["data", "2. Not OK – issue in the DATA", "The reason goes to the DPR filler (and the person who uploaded)"],
+    ["format", "3. Not OK – issue in the FORMATTING", "The reason goes to the developer"],
+];
 
 export default function ReportsPage({ me }) {
     const [tab, setTab] = useState("approvals");
@@ -14,6 +21,7 @@ export default function ReportsPage({ me }) {
     const [ups, setUps] = useState([]);
     const [msg, setMsg] = useState({});
     const [busy, setBusy] = useState("");
+    const [dec, setDec] = useState(null);           // { a, choice, reason }
     const admin = me.roles.includes("admin");
 
     const load = useCallback(() => {
@@ -24,11 +32,11 @@ export default function ReportsPage({ me }) {
     // data is loaded asynchronously (fetch), so the state is set after the effect, not during it
     useEffect(() => { load(); }, [load]);  
 
-    async function approve(a) {
-        if (!window.confirm(`Send "${a.subject}" to:\n${[...a.to, ...a.cc].join(", ")} ?`)) return;
+    async function decide() {
+        const { a, choice, reason } = dec;
         setBusy(a.ref); setMsg({});
-        try { const r = await api(`/approvals/${a.ref}/approve`, { method: "POST" }); setMsg({ ok: r.message }); load(); }
-        catch (e) { setMsg({ err: e.message }); } finally { setBusy(""); }
+        try { const r = await api(`/approvals/${a.ref}/decide`, { method: "POST", body: { choice, reason } }); setMsg({ ok: r.message }); setDec(null); load(); }
+        catch (e) { setMsg({ err: e.message }); setDec(null); } finally { setBusy(""); }
     }
     const waiting = (list || []).filter((a) => a.status === "pending");
     const allDays = files.filter((f) => f.all_days);
@@ -37,7 +45,7 @@ export default function ReportsPage({ me }) {
     return (
         <div className="page">
             <div className="page-head">
-                <div><h1>Reports</h1><div className="muted">Report 1 – Operator-wise productivity and Report 2 – Machine-wise productivity with downtime. A report goes to the HODs after a reply <b>ok</b> to the approval mail{admin ? " or when you press Approve & send" : ""}.</div></div>
+                <div><h1>Reports</h1><div className="muted">Report 1 – Operator-wise productivity and Report 2 – Machine-wise productivity with downtime. The approver gets a mail with a checklist: <b>1. OK</b> → report to its recipients, <b>2. data issue</b> → reason to the DPR filler, <b>3. formatting issue</b> → reason to the developer{admin ? " (also with the Decide button here)" : ""}.</div></div>
                 <button className="btn ghost" onClick={load}>Refresh</button>
             </div>
             <Alerts ok={msg.ok} err={msg.err} />
@@ -61,10 +69,10 @@ export default function ReportsPage({ me }) {
                                         {a.summary?.plant_utilisation != null && <>Plant utilisation <b>{Math.round(a.summary.plant_utilisation)}%</b></>}</td>
                                     <td style={{ maxWidth: 260 }}>{[...a.to, ...a.cc].join(", ")}</td>
                                     <td>{fmtDate(a.requested_at)}<div className="muted">{a.requested_by}</div></td>
-                                    <td>{a.decided_at ? <>{fmtDate(a.decided_at)}<div className="muted">{a.decided_by} · {a.decided_via === "mail" ? "reply ok" : "button"}</div></> : "—"}</td>
+                                    <td>{a.decided_at ? <>{fmtDate(a.decided_at)}<div className="muted">{a.decided_by} · {a.decided_via === "mail" ? "mail checklist" : "in DER"}</div>{a.reason && <div style={{ marginTop: 4 }}><b>Reason:</b> {a.reason}</div>}</> : "—"}</td>
                                     <td><div className="row" style={{ justifyContent: "flex-end" }}>
                                         <button className="btn ghost small" onClick={() => openHtml(`/approvals/${a.ref}/preview`)}>View</button>
-                                        {admin && a.status === "pending" && <button className="btn primary small" disabled={!!busy} onClick={() => approve(a)}>{busy === a.ref ? "Sending…" : "Approve & send"}</button>}
+                                        {admin && a.status === "pending" && <button className="btn primary small" disabled={!!busy} onClick={() => setDec({ a, choice: "", reason: "" })}>{busy === a.ref ? "Sending…" : "Decide"}</button>}
                                     </div></td>
                                 </tr>))}
                             </tbody>
@@ -72,6 +80,24 @@ export default function ReportsPage({ me }) {
                     {list && !list.length && <div className="empty">No reports yet. They appear here after a DPR upload is submitted.</div>}
                 </div>
             )}
+
+            {dec && (
+                <Modal title="Report approval" sub={dec.a.subject} onClose={() => !busy && setDec(null)}
+                    footer={<><button className="btn ghost" disabled={!!busy} onClick={() => setDec(null)}>Cancel</button>
+                        <button className="btn primary" disabled={!!busy || !dec.choice || (dec.choice !== "ok" && dec.reason.trim().length < 3)} onClick={decide}>
+                            {busy ? "Sending…" : "Submit"}</button></>}>
+                    {CHOICES.map(([k, t, h]) => (
+                        <label key={k} className={`choice ${k}${dec.choice === k ? " on" : ""}`}>
+                            <input type="radio" name="choice" checked={dec.choice === k} onChange={() => setDec({ ...dec, choice: k })} />
+                            <span><b>{t}</b><small>{h}</small></span>
+                        </label>))}
+                    {dec.choice === "ok" && <div className="muted" style={{ margin: "6px 0" }}>Goes to: {[...dec.a.to, ...dec.a.cc].join(", ") || "—"}</div>}
+                    {dec.choice && dec.choice !== "ok" && (<>
+                        <label className="fl" style={{ marginTop: 10 }}>Reason (required)</label>
+                        <textarea className="inp" rows={3} value={dec.reason} autoFocus onChange={(e) => setDec({ ...dec, reason: e.target.value })}
+                            placeholder="e.g. Machine MAC-12 shows 0 production – stop codes missing in NAV" />
+                    </>)}
+                </Modal>)}
 
             {tab === "files" && (<>
                 <div className="panel">

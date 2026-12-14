@@ -6,6 +6,9 @@ watermark is put on the copy that is shown or downloaded, every time a locked re
 
 Every page gets a large, light red diagonal "OBSOLETE" and a line along the bottom edge:
 "OBSOLETE - superseded by Rev B on 12-Dec-2026. For reference only, not for production."
+
+Upload date (14 Dec 2026): every revision, current or old, is shown / downloaded with a small line in
+the top margin: "Uploaded on 14-Dec-2026". Same rule - the stored file is not changed.
 """
 from __future__ import annotations
 
@@ -48,8 +51,21 @@ def _overlay_ops(w: float, h: float, x0: float, y0: float, note: str) -> bytes:
     return ops.encode("ascii")
 
 
-def obsolete(content: bytes, note: str) -> bytes:
-    """Return a copy of the PDF with the OBSOLETE watermark on every page. Raises if the PDF can't be read."""
+def _top_ops(w: float, h: float, x0: float, y0: float, text: str) -> bytes:
+    """Small dark text in the top margin, left side (the drawing frame usually starts ~10 pt in)."""
+    size = max(9.0, min(12.0, max(w, h) * 0.0125))   # ~10.5 pt on A4 and A3
+    y = y0 + h - size - 1.0
+    return ("q 0.15 0.15 0.15 rg "
+            f"BT /DCWMf1 {size:.2f} Tf 1 0 0 1 {x0 + 12:.2f} {y:.2f} Tm ({_pdf_text(text)}) Tj ET Q\n").encode("ascii")
+
+
+def obsolete(content: bytes, note: str, top: str | None = None) -> bytes:
+    """OBSOLETE watermark on every page (plus the upload line, if given). Raises if the PDF can't be read."""
+    return stamp(content, top=top, obsolete_note=note)
+
+
+def stamp(content: bytes, top: str | None = None, obsolete_note: str | None = None) -> bytes:
+    """Return a copy of the PDF with the top line and/or the OBSOLETE watermark on every page."""
     from pypdf import PdfReader, PdfWriter
     from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject,
                                RectangleObject)
@@ -78,16 +94,23 @@ def obsolete(content: bytes, note: str) -> bytes:
             NameObject("/Font"): DictionaryObject({NameObject("/DCWMf1"): font}),
             NameObject("/ExtGState"): DictionaryObject({NameObject("/DCWMgs"): gstate}),
         })
+        def ops(ww: float, hh: float, xx: float, yy: float) -> bytes:
+            out = b""
+            if obsolete_note:
+                out += _overlay_ops(ww, hh, xx, yy, obsolete_note)
+            if top:
+                out += _top_ops(ww, hh, xx, yy, top)
+            return out
+
         stream = DecodedStreamObject()
         if rot in (90, 270):
             # Turned pages: draw in the turned frame so the text reads the right way up on screen.
-            ops = _overlay_ops(h, w, 0, 0, note)
             m = f"0 1 -1 0 {x0 + w:.2f} {y0:.2f} cm" if rot == 90 else f"0 -1 1 0 {x0:.2f} {y0 + h:.2f} cm"
-            stream.set_data(f"q {m}\n".encode() + ops + b"Q\n")
+            stream.set_data(f"q {m}\n".encode() + ops(h, w, 0, 0) + b"Q\n")
         elif rot == 180:
-            stream.set_data(f"q -1 0 0 -1 {x0 + w:.2f} {y0 + h:.2f} cm\n".encode() + _overlay_ops(w, h, 0, 0, note) + b"Q\n")
+            stream.set_data(f"q -1 0 0 -1 {x0 + w:.2f} {y0 + h:.2f} cm\n".encode() + ops(w, h, 0, 0) + b"Q\n")
         else:
-            stream.set_data(_overlay_ops(w, h, x0, y0, note))
+            stream.set_data(ops(w, h, x0, y0))
         overlay[NameObject("/Contents")] = writer._add_object(stream)
         page.merge_page(overlay, over=True)
         writer.add_page(page)
