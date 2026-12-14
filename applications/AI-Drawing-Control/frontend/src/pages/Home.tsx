@@ -40,7 +40,7 @@ export default function Home() {
 
   const tile = (key: string, n: number | undefined, label: string, color: string) => (
     <button onClick={() => setStatus(key)} aria-pressed={status === key}
-      className={`dc-lift rounded-xl border bg-white px-4 py-3 text-left transition hover:border-brand-200 ${status === key ? "border-brand-300 ring-2 ring-brand-100" : "border-line"}`}>
+      className={`dc-lift hm-tile rounded-xl border bg-white px-4 py-3 text-left transition hover:border-brand-200 ${status === key ? "border-brand-300 ring-2 ring-brand-100" : "border-line"}`}>
       <span className={`block text-[26px] font-bold leading-none ${color}`}><CountUp value={n ?? 0} format={nf} /></span>
       <span className="mt-1 block text-[12px] text-ink-500">{label}</span>
     </button>
@@ -53,6 +53,7 @@ export default function Home() {
 
   return (
     <div>
+      <style>{HOME_CSS}</style>
       <div className={`mb-5 grid grid-cols-2 gap-3 ${isAdmin ? "lg:grid-cols-[1.4fr_repeat(4,1fr)]" : "lg:grid-cols-[1.4fr_repeat(3,1fr)]"}`}>
         {(() => {
           // The big tile shows what THIS person has to do: the admin - denied drawings; everyone else - drawings waiting for them.
@@ -60,10 +61,10 @@ export default function Home() {
           const n = isAdmin ? counts?.pending : counts?.mine;
           return (
         <button onClick={() => setStatus(hk)} aria-pressed={status === hk}
-          className={`col-span-2 rounded-xl px-5 py-4 text-left text-white shadow-card transition hover:brightness-110 lg:col-span-1 ${status === hk ? "ring-4 ring-brand-200" : ""}`}
+          className={`hm-hero col-span-2 rounded-xl px-5 py-4 text-left text-white shadow-card transition hover:brightness-110 lg:col-span-1 ${status === hk ? "ring-4 ring-brand-200" : ""}`}
           style={{ background: "linear-gradient(135deg,#C51818,#8F0B0B)" }}>
           <span className="block text-[10px] font-bold uppercase tracking-[1.4px] text-white/80">{isAdmin ? "Needs attention" : "Waiting for you"}</span>
-          <span className="mt-1 block text-[38px] font-extrabold leading-none">{nf(n ?? 0)}</span>
+          <span className="hm-hero-n mt-1 block text-[38px] font-extrabold leading-none">{nf(n ?? 0)}</span>
           <span className="mt-1 block text-[12px] text-white/85">{isAdmin ? "denied drawings waiting for your decision" : (n ?? 0) === 1 ? "drawing to confirm or deny" : "drawings to confirm or deny"}</span>
         </button>
           );
@@ -95,7 +96,7 @@ export default function Home() {
         </div>
         <div className="p-4 pb-0"><ErrorLine>{err}</ErrorLine></div>
         <div className={`overflow-x-auto ${loading ? "opacity-60" : ""}`}>
-          <table className="w-full min-w-[1040px]">
+          <table className="hm-table w-full min-w-[860px]">
             <thead className="border-b border-line bg-brand-50/60">
               <tr>
                 <th className={th}>{sortBtn("drawing_no", "Drawing")}</th>
@@ -103,7 +104,7 @@ export default function Home() {
                 <th className={th}>Folder</th>
                 <th className={th}>Rev</th>
                 <th className={th}>{sortBtn("status", "Status")}</th>
-                <th className={th}>{sortBtn("updated", "Updated")}</th>
+                <th className={`${th} hm-upd`}>{sortBtn("updated", "Updated")}</th>
                 <th className={`${th} text-right`}>Actions</th>
               </tr>
             </thead>
@@ -113,18 +114,18 @@ export default function Home() {
                   onClick={(e) => { if (window.getSelection()?.toString()) return; if (e.ctrlKey || e.metaKey) window.open(`${import.meta.env.BASE_URL}view/${d.id}`, "_blank"); else nav(`/view/${d.id}`); }}
                   onKeyDown={(e) => { if (e.key === "Enter") nav(`/view/${d.id}`); }}
                   className="cursor-pointer transition-colors hover:bg-brand-50/50 focus:bg-brand-50/60 focus:outline-none">
-                  <td className={`${td} min-w-[240px] max-w-[340px]`}>
+                  <td className={`${td} min-w-[200px] max-w-[340px]`}>
                     <div className="font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]">{d.drawing_no}</div>
                     {d.awaiting_me && <span className="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-alert-bg px-2 py-0.5 text-[10.5px] font-semibold text-alert"><span className="h-1.5 w-1.5 rounded-full bg-alert" />Your review</span>}
                   </td>
                   <td className={`${td} whitespace-nowrap font-mono text-[12.5px]`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
-                  <td className={`${td} max-w-[220px]`} title={d.folder_path}>
+                  <td className={`${td} max-w-[200px]`} title={d.folder_path}>
                     <div className="truncate text-ink-700">{d.folder_path.split(" › ").slice(-1)[0]}</div>
                     {d.folder_path.includes(" › ") && <div className="truncate text-[11.5px] text-ink-400">{d.folder_path.split(" › ").slice(0, -1).join(" › ")}</div>}
                   </td>
                   <td className={`${td} whitespace-nowrap font-mono`}>{revCell(d.rev_label)}</td>
-                  <td className={`${td} whitespace-nowrap`}><Pill s={d.status} /></td>
-                  <td className={`${td} whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
+                  <td className={`${td} whitespace-nowrap`}><Pill s={d.status} /><div className="hm-upd-in mt-1 text-[11px] text-ink-400">{fmtDate(d.updated_at)}</div></td>
+                  <td className={`${td} hm-upd whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
                   <td className={`${td} whitespace-nowrap text-right`}>
                     <div className="flex justify-end gap-1.5">
                       <button className={btnSm} onClick={(e) => { e.stopPropagation(); nav(`/view/${d.id}`); }}>Open</button>
@@ -148,3 +149,11 @@ export default function Home() {
     </div>
   );
 }
+
+// Laptops with Windows display scaling (125-150 %) give the page only ~1280 x 620 px: the Updated date moves
+// under the status, cells get tighter, and the count tiles get shorter so the list shows without scrolling.
+const HOME_CSS = `
+.hm-upd-in{display:none}
+@media (max-width:1439px){.hm-upd{display:none}.hm-upd-in{display:block}.hm-table td,.hm-table th{padding-left:12px;padding-right:12px}}
+@media (max-height:760px){.hm-tile{padding-top:10px;padding-bottom:10px}.hm-hero{padding-top:12px;padding-bottom:12px}.hm-hero-n{font-size:30px}}
+`;

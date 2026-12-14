@@ -105,7 +105,7 @@ export default function DrawingLayout() {
   if (state !== "ok") return <Loading label="Opening Drawing Control..." />;
 
   const link = ({ isActive }: { isActive: boolean }) =>
-    `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition-all duration-150 ${
+    `dl-link group flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition-all duration-150 ${
       isActive ? "bg-white/[0.16] text-white shadow-[inset_3px_0_0_#ffffff]" : "text-white/75 hover:translate-x-0.5 hover:bg-white/10 hover:text-white"}`;
   const initials = (name || "?").split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 
@@ -116,7 +116,7 @@ export default function DrawingLayout() {
         <aside style={{ background: "linear-gradient(180deg, #B51212 0%, #8F0B0B 60%, #730808 100%)" }}
           className={`fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
           {/* Brand mark - same animated logo panel as NPD */}
-          <div className="flex items-start justify-between border-b border-white/[0.14] px-5 py-5">
+          <div className="dl-logo flex items-start justify-between border-b border-white/[0.14] px-5 py-5">
             <div className="logo-panel rounded-lg bg-white px-3.5 py-3 shadow-lg shadow-black/25 ring-1 ring-white/40 transition-transform duration-300 hover:scale-[1.03]">
               <img src={`${import.meta.env.BASE_URL}nrb-logo.jpg`} alt="NRB Industrial Bearings" className="h-10 w-auto" />
             </div>
@@ -132,14 +132,14 @@ export default function DrawingLayout() {
             </nav>
             {isAdmin && (
               <>
-                <p className="mb-2 mt-7 px-3 text-[8px] font-extrabold uppercase tracking-[1.4px] text-white/45">Drawing administration</p>
+                <p className="dl-adm mb-2 mt-7 px-3 text-[8px] font-extrabold uppercase tracking-[1.4px] text-white/45">Drawing administration</p>
                 <nav className="space-y-1.5" onClick={() => setOpen(false)}>
                   {ADMIN.map((i) => <NavLink key={i.to} to={i.to} className={link}><Icon n={i.icon} />{i.label}</NavLink>)}
                 </nav>
               </>
             )}
           </div>
-          <div className="border-t border-white/[0.12] px-6 py-4">
+          <div className="dl-foot border-t border-white/[0.12] px-6 py-4">
             <button onClick={() => goToPortal("/")} className="mb-2 text-[12px] font-semibold text-white/85 hover:text-white lg:hidden">← All applications</button>
             <p className="text-[9px] font-semibold uppercase tracking-[1.5px] text-white/45">DRAWING CONTROL</p>
           </div>
@@ -176,7 +176,7 @@ export default function DrawingLayout() {
               <button onClick={() => goToPortal("/logout")} className="dl-lo whitespace-nowrap rounded-lg border border-line px-3 py-2 text-[12px] font-semibold text-ink-700 hover:border-brand-200 hover:bg-brand-50 hover:text-brand-600">Log out</button>
             </div>
           </header>
-          <style>{`.dl-ws-i{display:none}@media (max-width:640px){.dl-eyebrow{display:none}.dl-ws{padding:8px}.dl-ws-t{display:none}.dl-ws-i{display:block}.dl-lo{padding:8px 10px}header.dl-head{padding-left:10px;padding-right:10px}header.dl-head>div:last-child{gap:6px}}@media (max-width:400px){.dl-title{font-size:13px}.dl-ws{display:none}}`}</style>
+          <style>{`.dl-ws-i{display:none}@media (max-width:640px){.dl-eyebrow{display:none}.dl-ws{padding:8px}.dl-ws-t{display:none}.dl-ws-i{display:block}.dl-lo{padding:8px 10px}header.dl-head{padding-left:10px;padding-right:10px}header.dl-head>div:last-child{gap:6px}}@media (max-width:400px){.dl-title{font-size:13px}.dl-ws{display:none}}@media (max-height:760px){.dl-link{padding-top:7px;padding-bottom:7px}.dl-logo{padding-top:12px;padding-bottom:12px}.dl-logo img{height:34px}.dl-adm{margin-top:14px}.dl-foot{display:none}}`}</style>
           <main className="flex-1 overflow-y-auto p-4 lg:p-6">
             <div className="mx-auto w-full max-w-[1360px]">
               <Suspense fallback={<Loading />}><div key={location.pathname} className="dc-page"><Outlet /></div></Suspense>
