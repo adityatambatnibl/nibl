@@ -138,8 +138,8 @@ try {
     $url = ""; if (Test-Path $envFile) { foreach ($l in [IO.File]::ReadAllLines($envFile)) { if ($l -match '^\s*DATABASE_URL\s*=\s*(.+)$') { $url = $Matches[1].Trim().Trim('"') } } }
     if ($pgBin -and $url -match '^postgres[^:]*://([^:@/]+)(?::([^@/]*))?@([^:/]+)(?::(\d+))?/([^?]+)') {
         $env:PGPASSWORD = [uri]::UnescapeDataString("$($Matches[2])")
-        $port = $(if ($Matches[4]) { $Matches[4] } else { "5432" })
-        & (Join-Path $pgBin "pg_dump.exe") -U ([uri]::UnescapeDataString($Matches[1])) -h $Matches[3] -p $port -Fc -f (Join-Path $Bk "$($Matches[5]).dump") $Matches[5] 2>&1 | Out-Null
+        $dbPort = $(if ($Matches[4]) { $Matches[4] } else { "5432" })   # not $port: PowerShell names ignore case, $port would overwrite $Port (8002)
+        & (Join-Path $pgBin "pg_dump.exe") -U ([uri]::UnescapeDataString($Matches[1])) -h $Matches[3] -p $dbPort -Fc -f (Join-Path $Bk "$($Matches[5]).dump") $Matches[5] 2>&1 | Out-Null
         $env:PGPASSWORD = ""
         if ($LASTEXITCODE -ne 0) { throw "Database backup failed - nothing was changed." }
         Say "   database $($Matches[5]) backed up" Green
