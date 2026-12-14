@@ -6,6 +6,7 @@ Access (decided by the Drawing admin, stored in nibl_drawing.drawing.users):
   approved admin  everything above + upload, revise, folders, users, email list, records
 """
 
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
@@ -277,6 +278,22 @@ async def revision_file(revision_id: str, request: Request, download: bool = Fal
             "Access-Control-Expose-Headers": "Content-Disposition",
         },
     )
+
+
+class ZipIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=100)
+
+
+@router.post("/download-zip")
+async def download_zip(data: ZipIn, request: Request, user: User = Depends(dc_user)):
+    """Several drawings in one .zip - every file is logged in the Download Log like a single download."""
+    content, count = await svc.download_many(data.ids, user, request.client.host if request.client else None)
+    name = f"Drawings_{count}_{datetime.now(timezone(timedelta(hours=5, minutes=30))):%Y-%m-%d_%H%M}.zip"
+    return Response(content, media_type="application/zip", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+        "Cache-Control": "no-store",
+        "Access-Control-Expose-Headers": "Content-Disposition",
+    })
 
 
 class SyncIn(BaseModel):

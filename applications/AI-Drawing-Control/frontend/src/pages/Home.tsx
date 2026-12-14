@@ -102,7 +102,10 @@ export default function Home() {
             </thead>
             <tbody className="divide-y divide-divider">
               {data?.items.map((d) => (
-                <tr key={d.id} className="hover:bg-hover">
+                <tr key={d.id} tabIndex={0} title="Open this drawing"
+                  onClick={(e) => { if (window.getSelection()?.toString()) return; if (e.ctrlKey || e.metaKey) window.open(`${import.meta.env.BASE_URL}view/${d.id}`, "_blank"); else nav(`/view/${d.id}`); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") nav(`/view/${d.id}`); }}
+                  className="cursor-pointer transition-colors hover:bg-brand-50/50 focus:bg-brand-50/60 focus:outline-none">
                   <td className={`${td} min-w-[240px] max-w-[340px]`}>
                     <div className="font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]">{d.drawing_no}</div>
                     {d.awaiting_me && <span className="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-alert-bg px-2 py-0.5 text-[10.5px] font-semibold text-alert"><span className="h-1.5 w-1.5 rounded-full bg-alert" />Your review</span>}
@@ -117,8 +120,8 @@ export default function Home() {
                   <td className={`${td} whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
                   <td className={`${td} whitespace-nowrap text-right`}>
                     <div className="flex justify-end gap-1.5">
-                      <button className={btnSm} onClick={() => nav(`/view/${d.id}`)}>Open</button>
-                      {isAdmin && status !== "deleted" && <button className={btnPrimarySm} onClick={() => setRevise(d.id)}>Revise</button>}
+                      <button className={btnSm} onClick={(e) => { e.stopPropagation(); nav(`/view/${d.id}`); }}>Open</button>
+                      {isAdmin && status !== "deleted" && <button className={btnPrimarySm} onClick={(e) => { e.stopPropagation(); setRevise(d.id); }}>Revise</button>}
                     </div>
                   </td>
                 </tr>

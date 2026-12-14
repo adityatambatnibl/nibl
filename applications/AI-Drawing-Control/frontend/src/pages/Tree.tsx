@@ -77,6 +77,27 @@ export default function Tree() {
     catch (e) { setErr(apiError(e, "Could not delete the folder.")); setDel(false); }
   }
 
+  // Several drawings in one .zip (current revision of each; every file is written to the Download Log).
+  const [zipping, setZipping] = useState(false);
+  async function downloadPicked() {
+    if (!picked.size || zipping) return;
+    setZipping(true); setErr(""); setMsg("");
+    try {
+      const r = await dc.downloadZip([...picked]);
+      const cd = String(r.headers["content-disposition"] ?? "");
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : `Drawings_${picked.size}.zip`;
+      const url = URL.createObjectURL(r.data as Blob);
+      const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      setMsg(`Downloaded ${picked.size} ${picked.size === 1 ? "drawing" : "drawings"} as ${name}.`); setUndo(null);
+    } catch (e) {
+      let text = "Could not download the drawings.";
+      const blob = (e as { response?: { data?: Blob } })?.response?.data;
+      if (blob instanceof Blob) { try { const j = JSON.parse(await blob.text()); if (typeof j.detail === "string") text = j.detail; } catch { /* keep default */ } }
+      setErr(text);
+    } finally { setZipping(false); }
+  }
   const folderLabel = (id: string | null) => (id ? t.path(id).map((x) => x.name).join(" › ") : "the top level");
   const rowOf = (id: string) => data?.items.find((x) => x.id === id);
   // Folders a folder cannot go into: itself and everything below it.
@@ -308,16 +329,19 @@ export default function Tree() {
               </div>
               {children.length > 0 && <label className="tr-sub text-[12px] text-ink-700"><input type="checkbox" checked={sub} onChange={(e) => setSub(e.target.checked)} /> Include subfolders</label>}
             </div>
-            {isAdmin && picked.size > 0 && (
+            {picked.size > 0 && (
               <div className="dc-pop mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-[13px]">
                 <b className="flex-1 text-ink-900">{picked.size} {picked.size === 1 ? "drawing" : "drawings"} selected</b>
-                <button className={btnPrimary} onClick={() => openMoveDialog("drawing", [...picked])}>Move to…</button>
+                <button className={isAdmin ? btn : btnPrimary} disabled={zipping} onClick={downloadPicked} title="One .zip file with the current revision of each selected drawing">
+                  {zipping ? "Preparing…" : <><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg>Download{picked.size > 1 ? ` (${picked.size})` : ""}</>}
+                </button>
+                {isAdmin && <button className={btnPrimary} onClick={() => openMoveDialog("drawing", [...picked])}>Move to…</button>}
                 <button className={btn} onClick={() => setPicked(new Set())}>Clear</button>
               </div>
             )}
             <div className="overflow-x-auto">
               <table className="tr-table">
-                <thead className="border-y border-line bg-brand-50/60"><tr>{isAdmin && <th className={`${th} w-8 pr-0`}><input type="checkbox" aria-label="Select all drawings on this page" className="h-4 w-4 accent-brand-600"
+                <thead className="border-y border-line bg-brand-50/60"><tr>{<th className={`${th} w-8 pr-0`}><input type="checkbox" aria-label="Select all drawings on this page" className="h-4 w-4 accent-brand-600"
                   checked={!!data?.items.length && data.items.every((x) => picked.has(x.id))}
                   onChange={(e) => setPicked(e.target.checked ? new Set(data?.items.map((x) => x.id)) : new Set())} /></th>}<th className={th}>Drawing</th><th className={th}>Drawing no.</th>{showFolder && <th className={`${th} tr-c-folder`}>Folder</th>}<th className={th}>Rev</th><th className={th}>Status</th><th className={`${th} tr-c-upd`}>Updated</th>{isAdmin && <th className={th}><span className="sr-only">Move</span></th>}</tr></thead>
                 <tbody className="divide-y divide-divider">
@@ -325,7 +349,7 @@ export default function Tree() {
                     <tr key={d.id} data-id={d.id} tabIndex={0} onClick={() => nav(`/view/${d.id}`)} onKeyDown={(e) => { if (e.key === "Enter") nav(`/view/${d.id}`); }}
                       draggable={isAdmin} onDragStart={(e) => dragStart(e, "drawing", d.id)} onDragEnd={() => setOverId(null)}
                       className={`cursor-pointer hover:bg-hover focus:bg-brand-50/60 focus:outline-none ${picked.has(d.id) ? "bg-brand-50/70" : ""} ${clip?.kind === "drawing" && clip.ids.includes(d.id) ? "opacity-50" : ""}`}>
-                      {isAdmin && <td className={`${td} w-8 pr-0`} onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${d.drawing_no}`} className="h-4 w-4 accent-brand-600" checked={picked.has(d.id)}
+                      {<td className={`${td} w-8 pr-0`} onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${d.drawing_no}`} className="h-4 w-4 accent-brand-600" checked={picked.has(d.id)}
                         onChange={(e) => setPicked((st) => { const n = new Set(st); if (e.target.checked) n.add(d.id); else n.delete(d.id); return n; })} /></td>}
                       <td className={`${td} tr-name font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]`}>{d.drawing_no}</td><td className={`${td} whitespace-nowrap font-mono text-[12.5px]`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
                       {showFolder && <td className={`${td} tr-c-folder whitespace-nowrap text-ink-400`}>{d.folder_path.split(" › ").slice(-1)[0]}</td>}

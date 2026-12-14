@@ -76,6 +76,7 @@ export const dc = {
   renameFolder: (id: string, name: string) => d(api.put(`${B}/folders/${id}`, { name })),
   deleteFolder: (id: string) => d(api.delete(`${B}/folders/${id}`)),
   moveFolder: (id: string, parent_id: string | null) => d<{ id: string; parent_id: string | null }>(api.post(`${B}/folders/${id}/move`, { parent_id })),
+  downloadZip: (ids: string[]) => api.post(`${B}/download-zip`, { ids }, { responseType: "blob", timeout: 300_000 }),
   moveDrawing: (id: string, folder_id: string) => d<{ id: string; folder_id: string }>(api.post(`${B}/${id}/move`, { folder_id })),
   upload: (form: FormData) => d<{ id: string }>(api.post(B, form)),
   mailPreview: (body: { file_name: string; drawing_id?: string; reviewer_ids: string[]; rev_label?: string; drawing_number?: string; rev_date?: string }) =>

@@ -1413,6 +1413,41 @@ async def open_file(revision_id: str, user: User, action: str, ip: str | None) -
     return content, rv, d
 
 
+MAX_ZIP = 100
+
+
+async def download_many(drawing_ids: list[str], user: User, ip: str | None) -> tuple[bytes, int]:
+    """Several drawings in one .zip (14 Dec 2026): the CURRENT revision of each, stamped exactly like a
+    single download, and each one written to the Download Log. Deleted drawings are skipped."""
+    import zipfile
+    ids = list(dict.fromkeys(x for x in drawing_ids if x))
+    if not ids:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose at least one drawing.")
+    if len(ids) > MAX_ZIP:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"At most {MAX_ZIP} drawings can be downloaded at once.")
+    buf = io.BytesIO()
+    names: set[str] = set()
+    count = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for did in ids:
+            d = await repo.get(Drawing, repo.as_uuid(did)) if repo.as_uuid(did) else None
+            if d is None or d.status == DrawingStatus.DELETED or not d.current_revision_id:
+                continue
+            content, rv, _ = await open_file(str(d.current_revision_id), user, "download", ip)
+            base = _safe_segment(d.drawing_no)
+            if (rv.rev_label or FIRST_REV) not in ("", FIRST_REV):
+                base += f" Rev {_safe_segment(rv.rev_label)}"
+            name, n = f"{base}.pdf", 2
+            while name.lower() in names:
+                name, n = f"{base} ({n}).pdf", n + 1
+            names.add(name.lower())
+            z.writestr(name, content)
+            count += 1
+    if not count:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "None of the chosen drawings can be downloaded.")
+    return buf.getvalue(), count
+
+
 # ───────────────────────────────────────────────────────────────────────────
 #  Email list + access (who may open the app)
 # ───────────────────────────────────────────────────────────────────────────
