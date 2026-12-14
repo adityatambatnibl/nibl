@@ -754,7 +754,7 @@ async def restore_drawing(drawing_id: str, user: User) -> Drawing:
         ))).scalars().all()
         await notification_service.notify(
             back, "Drawing restored - review again",
-            f"{d.drawing_no} Rev {rv.rev_label} is back. Please confirm or deny.", f"/view/{d.id}", skip=user.id)
+            f"{d.drawing_no} {rev_text(rv.rev_label)} is back. Please confirm or deny.", f"/view/{d.id}", skip=user.id)
     d.updated_at = now()
     await repo.touch()
     fm = await folder_map()
@@ -1293,16 +1293,16 @@ async def decide(revision_id: str, user: User, decision: str, reason: str | None
 
     await audit_service.log(
         "dc_drawing_confirmed" if decision == Decision.CONFIRMED else "dc_drawing_denied",
-        user, "drawing", str(d.id), f"{d.drawing_no} Rev {rv.rev_label}",
+        user, "drawing", str(d.id), f"{d.drawing_no} {rev_text(rv.rev_label)}",
         note=(f"Changed from Deny to Confirm. Earlier deny reason: {earlier_reason}" if changed_mind else reason or None),
     )
     if changed_mind and outcome != "approved":
         targets = set(await notification_service.admin_ids())
         await notification_service.notify(
-            targets, "Deny withdrawn", f"{user.name} now confirms {d.drawing_no} Rev {rv.rev_label}.",
+            targets, "Deny withdrawn", f"{user.name} now confirms {d.drawing_no} {rev_text(rv.rev_label)}.",
             f"/view/{d.id}", skip=user.id)
     if outcome == "approved":
-        await audit_service.log("dc_drawing_approved", user, "drawing", str(d.id), f"{d.drawing_no} Rev {rv.rev_label}",
+        await audit_service.log("dc_drawing_approved", user, "drawing", str(d.id), f"{d.drawing_no} {rev_text(rv.rev_label)}",
                                 note="All selected users confirmed")
 
     if outcome in ("denied", "approved"):
@@ -1312,11 +1312,11 @@ async def decide(revision_id: str, user: User, decision: str, reason: str | None
         targets = set(reviewer_ids) | set(await notification_service.admin_ids())
         if outcome == "denied":
             await notification_service.notify(
-                targets, "Drawing denied", f"{d.drawing_no} Rev {rv.rev_label} denied by {user.name}: {reason}",
+                targets, "Drawing denied", f"{d.drawing_no} {rev_text(rv.rev_label)} denied by {user.name}: {reason}",
                 f"/view/{d.id}", skip=user.id)
         else:
             await notification_service.notify(
-                targets, "Drawing confirmed by all", f"{d.drawing_no} Rev {rv.rev_label} - everyone has confirmed.",
+                targets, "Drawing confirmed by all", f"{d.drawing_no} {rev_text(rv.rev_label)} - everyone has confirmed.",
                 f"/view/{d.id}")
 
     from services import drawing_email_service

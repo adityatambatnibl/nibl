@@ -53,17 +53,24 @@ export default function Home() {
 
   return (
     <div>
-      <div className="mb-5 grid gap-3 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
-        <button onClick={() => setStatus("pending")} aria-pressed={status === "pending"}
-          className={`rounded-xl px-5 py-4 text-left text-white shadow-card transition hover:brightness-110 ${status === "pending" ? "ring-4 ring-brand-200" : ""}`}
+      <div className={`mb-5 grid grid-cols-2 gap-3 ${isAdmin ? "lg:grid-cols-[1.4fr_repeat(4,1fr)]" : "lg:grid-cols-[1.4fr_repeat(3,1fr)]"}`}>
+        {(() => {
+          // The big tile shows what THIS person has to do: the admin - denied drawings; everyone else - drawings waiting for them.
+          const hk = isAdmin ? "pending" : "mine";
+          const n = isAdmin ? counts?.pending : counts?.mine;
+          return (
+        <button onClick={() => setStatus(hk)} aria-pressed={status === hk}
+          className={`col-span-2 rounded-xl px-5 py-4 text-left text-white shadow-card transition hover:brightness-110 lg:col-span-1 ${status === hk ? "ring-4 ring-brand-200" : ""}`}
           style={{ background: "linear-gradient(135deg,#C51818,#8F0B0B)" }}>
-          <span className="block text-[10px] font-bold uppercase tracking-[1.4px] text-white/80">Needs attention</span>
-          <span className="mt-1 block text-[38px] font-extrabold leading-none">{nf(counts?.pending ?? 0)}</span>
-          <span className="mt-1 block text-[12px] text-white/85">denied drawings waiting for the admin's decision</span>
+          <span className="block text-[10px] font-bold uppercase tracking-[1.4px] text-white/80">{isAdmin ? "Needs attention" : "Waiting for you"}</span>
+          <span className="mt-1 block text-[38px] font-extrabold leading-none">{nf(n ?? 0)}</span>
+          <span className="mt-1 block text-[12px] text-white/85">{isAdmin ? "denied drawings waiting for your decision" : (n ?? 0) === 1 ? "drawing to confirm or deny" : "drawings to confirm or deny"}</span>
         </button>
+          );
+        })()}
         {tile("under_review", counts?.under_review, "Under review", "text-info")}
         {tile("denied", counts?.denied, "Denied — needs revision", "text-danger")}
-        {tile("mine", counts?.mine, "Waiting for you", "text-alert")}
+        {isAdmin && tile("mine", counts?.mine, "Waiting for you", "text-alert")}
         {tile("approved", counts?.approved, "Released", "text-ok")}
       </div>
 

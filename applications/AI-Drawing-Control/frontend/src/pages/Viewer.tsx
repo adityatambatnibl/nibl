@@ -258,7 +258,7 @@ export default function Viewer() {
             : <div className="grid h-[60vh] place-items-center text-sm text-ink-400">Loading the PDF…</div>}
         </div>
         <div className="space-y-4">
-          <div className={card}>
+          {!(det.is_admin && !det.my_review && !det.can_decide) && <div className={card}>
             <div className="border-b border-divider px-4 py-3 text-[13px] font-bold text-ink-900">Your decision</div>
             <div className="space-y-3 p-4 text-[13px]">
               {det.can_decide && det.my_review?.decision === "denied" ? (
@@ -286,7 +286,7 @@ export default function Viewer() {
               ) : s?.locked ? <p className="text-ink-500">This revision is locked. Only the latest revision can be reviewed.</p>
                 : <p className="text-ink-500">You are not on the list of users for this revision.</p>}
             </div>
-          </div>
+          </div>}
           <div className={card}>
             <div className="flex items-center justify-between border-b border-divider px-4 py-3">
               <span className="text-[13px] font-bold text-ink-900">Responses</span>

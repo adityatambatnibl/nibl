@@ -173,7 +173,16 @@ export function FolderSelect({ folders, value, onChange, id, inline = false, dis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const choose = (fid: string) => { if (disabledIds?.has(fid)) return; onChange(fid); if (!inline) { setOpen(false); setQ(""); } };
+  // A folder WITH subfolders: choose it and open it (the panel stays open, so a subfolder can be picked next).
+  // A folder without subfolders (or a search result): choose it and close.
+  const choose = (fid: string, fromSearch = false) => {
+    if (disabledIds?.has(fid)) return;
+    onChange(fid);
+    const hasKids = (t.kids.get(fid) ?? []).length > 0;
+    if (hasKids && !fromSearch) { setExpanded((s) => new Set(s).add(fid)); return; }
+    if (!inline) { setOpen(false); setQ(""); }
+  };
+  const done = () => { setOpen(false); setQ(""); };
   const toggle = (fid: string) => setExpanded((s) => { const n = new Set(s); if (n.has(fid)) n.delete(fid); else n.add(fid); return n; });
   const ql = q.trim().toLowerCase();
   const matches = ql ? folders.filter((f) => f.name.toLowerCase().includes(ql) && !disabledIds?.has(f.id)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, 60) : [];
@@ -219,14 +228,14 @@ export function FolderSelect({ folders, value, onChange, id, inline = false, dis
         <div className={inline ? "overflow-hidden rounded-xl border border-line bg-white" : "dc-pop absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-line bg-white shadow-xl"}>
           <div className="border-b border-divider p-2">
             <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search folders…" className={`${input} py-1.5 text-[13px]`}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (matches[0]) choose(matches[0].id); } }} />
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (matches[0]) choose(matches[0].id, true); } }} />
           </div>
           <div className={`${inline ? "h-[300px]" : "max-h-[320px]"} overflow-y-auto p-1.5`} role="tree">
             {ql ? (
               matches.length ? matches.map((f) => {
                 const p = t.path(f.id);
                 return (
-                  <button type="button" key={f.id} onClick={() => choose(f.id)}
+                  <button type="button" key={f.id} onClick={() => choose(f.id, true)}
                     className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] ${f.id === value ? "bg-brand-50 text-brand-700" : "hover:bg-brand-50/60"}`}>
                     <FolderIcon active={f.id === value} />
                     <span className="min-w-0 flex-1">
@@ -238,6 +247,12 @@ export function FolderSelect({ folders, value, onChange, id, inline = false, dis
               }) : <div className="px-3 py-6 text-center text-[13px] text-ink-400">No folder called “{q.trim()}”</div>
             ) : (t.kids.get(null) ?? []).map((f) => row(f, 0))}
           </div>
+          {!inline && value && (
+            <div className="flex items-center gap-2 border-t border-divider bg-page/60 px-3 py-2">
+              <span className="min-w-0 flex-1 truncate text-[12px] text-ink-500">Selected: <b className="text-ink-900">{selPath.map((f) => f.name).join(" › ")}</b></span>
+              <button type="button" onClick={done} className="rounded-md bg-brand-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-brand-700">Done</button>
+            </div>
+          )}
         </div>
       )}
     </div>

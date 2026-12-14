@@ -52,7 +52,7 @@ function UsersInner() {
                   <td className={td}>{u.department ?? "—"}</td>
                   <td className={td}>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Pill s={u.status === "approved" ? "approved" : u.status === "rejected" ? "denied" : "pending"} />
+                      <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${u.status === "approved" ? "border-ok/25 bg-ok-bg text-ok" : u.status === "rejected" ? "border-danger/25 bg-danger-bg text-danger" : "border-alert/30 bg-alert-bg text-alert"}`}>{u.status === "approved" ? "Approved" : u.status === "rejected" ? "Rejected" : "Pending"}</span>
                       {u.status !== "approved" && <button className="rounded-md bg-brand-600 px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-brand-700" onClick={() => act(dc.setStatus(u.id, "approved"))}>Approve</button>}
                       {u.status !== "rejected" && <button className="rounded-md border border-line bg-white px-2.5 py-1 text-[12px] font-semibold text-ink-700 hover:border-danger/40 hover:text-danger" onClick={() => act(dc.setStatus(u.id, "rejected"))}>Reject</button>}
                     </div>
@@ -87,7 +87,7 @@ function RecordsTable({ rows, locked }: { rows: RecordRow[]; locked?: boolean })
     <div className="overflow-x-auto">
       <table className="w-full min-w-[980px]">
         <thead className="border-b border-line bg-brand-50/60"><tr>
-          <th className={th}>Drawing no.</th><th className={th}>Rev</th><th className={th}>What changed</th><th className={th}>Uploaded</th>
+          <th className={th}>Drawing</th><th className={th}>Rev</th><th className={th}>What changed</th><th className={th}>Uploaded</th>
           <th className={th}>{locked ? "Locked" : "Status"}</th><th className={th}>Responses</th>
         </tr></thead>
         <tbody className="divide-y divide-divider">
@@ -128,7 +128,7 @@ function RecordsInner({ locked }: { locked?: boolean }) {
         <div className="flex flex-wrap gap-2 border-b border-divider p-4">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by drawing name" className={`${input} max-w-sm`} />
           {!locked && ["all", "under_review", "approved", "denied"].map((k) => (
-            <button key={k} onClick={() => setStatus(k)} className={`rounded-full border px-3 py-1 text-[12px] font-semibold ${status === k ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white text-ink-700"}`}>{k === "all" ? "All" : k === "under_review" ? "Under review" : k[0].toUpperCase() + k.slice(1)}</button>
+            <button key={k} onClick={() => setStatus(k)} className={`rounded-full border px-3 py-1 text-[12px] font-semibold ${status === k ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white text-ink-700"}`}>{k === "all" ? "All" : k === "under_review" ? "Under review" : k === "approved" ? "Released" : k[0].toUpperCase() + k.slice(1)}</button>
           ))}
         </div>
         {data && <RecordsTable rows={data.items} locked={locked} />}
@@ -158,7 +158,7 @@ function DownloadsInner() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px]">
-            <thead className="border-b border-line bg-brand-50/60"><tr><th className={th}>When</th><th className={th}>User</th><th className={th}>Drawing no.</th><th className={th}>Rev</th><th className={th}>Action</th><th className={th}>Computer</th></tr></thead>
+            <thead className="border-b border-line bg-brand-50/60"><tr><th className={th}>When</th><th className={th}>User</th><th className={th}>Drawing</th><th className={th}>Rev</th><th className={th}>Action</th><th className={th}>Computer</th></tr></thead>
             <tbody className="divide-y divide-divider">
               {data?.items.map((r) => (
                 <tr key={r.id}><td className={`${td} whitespace-nowrap`}>{fmtDate(r.at, true)}</td><td className={td}>{r.user_name}</td>
@@ -274,7 +274,7 @@ function AuditInner() {
               {data?.items.map((a) => (
                 <tr key={a.id}><td className={`${td} whitespace-nowrap`}>{fmtDate(a.created_at, true)}</td><td className={td}>{a.actor_name}</td>
                   <td className={`${td} font-semibold text-ink-900`}>{ACTION[a.action] ?? a.action}</td>
-                  <td className={td}>{a.target_type === "drawing" && a.target_id ? <Link to={`/view/${a.target_id}`} className="font-mono hover:text-brand-600">{a.target_label}</Link> : a.target_label}</td>
+                  <td className={td}>{a.target_type === "drawing" && a.target_id ? <Link to={`/view/${a.target_id}`} className="font-mono hover:text-brand-600">{(a.target_label ?? "").replace(/ Rev 0$/, " Rev Nil")}</Link> : (a.target_label ?? "").replace(/ Rev 0$/, " Rev Nil")}</td>
                   <td className={`${td} text-ink-500`}>{a.note ?? "—"}</td></tr>
               ))}
             </tbody>
