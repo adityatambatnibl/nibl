@@ -4,7 +4,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { apiError } from "../apiClient";
 import { dc, type DrawingRow, type Folder, type Page } from "../api";
 import { useDc } from "../DrawingLayout";
-import { btn, btnDanger, btnPrimary, btnSm, card, Empty, ErrorLine, fmtDate, input, nf, Pager, Pill, revCell, td, th, useDebounced, useFolderTree } from "../ui";
+import { btn, btnDanger, btnPrimary, btnSm, card, Empty, ErrorLine, FolderSelect, fmtDate, input, nf, Pager, Pill, revCell, td, th, useDebounced, useFolderTree } from "../ui";
+import { Modal } from "../components/Modal";
 
 export default function Tree() {
   const nav = useNavigate();
@@ -17,8 +18,14 @@ export default function Tree() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   // Cut / paste (14 Dec 2026): one drawing or one folder at a time, moved for real (no copies - names are unique).
-  const [clip, setClip] = useState<null | { kind: "drawing" | "folder"; id: string; name: string; from: string }>(null);
+  const [clip, setClip] = useState<null | { kind: "drawing" | "folder"; ids: string[]; name: string; from: string }>(null);
   const [busy, setBusy] = useState(false);
+  // Easy moving (14 Dec 2026): tick drawings, "Move to…" dialog, drag & drop onto a folder, Undo.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [moveDlg, setMoveDlg] = useState<null | { kind: "drawing" | "folder"; ids: string[]; label: string }>(null);
+  const [moveTo, setMoveTo] = useState("");
+  const [overId, setOverId] = useState<string | null>(null);
+  const [undo, setUndo] = useState<null | { items: { kind: "drawing" | "folder"; id: string; back: string | null }[] }>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [sub, setSub] = useState(true);
@@ -40,6 +47,7 @@ export default function Tree() {
   const loadFolders = useCallback(() => dc.folders().then(setFolders).catch((e) => setErr(apiError(e))), []);
   useEffect(() => { loadFolders(); }, [loadFolders]);
   useEffect(() => { setPage(1); }, [sel, dq, status, sub]);
+  useEffect(() => { setPicked(new Set()); }, [sel, dq, status, sub, page]);
   useEffect(() => {
     if (!sel) { setData(null); return; }
     dc.search({ folder_id: sel, include_sub: sub, q: dq, status, sort: "drawing_no", dir: "asc", page, size: 25 })
@@ -69,57 +77,116 @@ export default function Tree() {
     catch (e) { setErr(apiError(e, "Could not delete the folder.")); setDel(false); }
   }
 
+  const folderLabel = (id: string | null) => (id ? t.path(id).map((x) => x.name).join(" › ") : "the top level");
+  const rowOf = (id: string) => data?.items.find((x) => x.id === id);
+  // Folders a folder cannot go into: itself and everything below it.
+  function blockedFor(folderId: string): Set<string> {
+    const out = new Set<string>(); const walk = (id: string) => { out.add(id); (t.kids.get(id) ?? []).forEach((k) => walk(k.id)); }; walk(folderId); return out;
+  }
   function cutFolder(f: Folder) {
-    setClip({ kind: "folder", id: f.id, name: f.name, from: t.path(f.id).slice(0, -1).map((x) => x.name).join(" › ") || "Top level" });
+    setClip({ kind: "folder", ids: [f.id], name: f.name, from: folderLabel(f.parent_id) }); setMsg(""); setErr("");
+  }
+  function cutDrawings(ids: string[]) {
+    const first = rowOf(ids[0]);
+    setClip({ kind: "drawing", ids, name: ids.length === 1 ? first?.drawing_no ?? "drawing" : `${ids.length} drawings`, from: first?.folder_path ?? "" });
     setMsg(""); setErr("");
   }
-  function cutDrawing(d: DrawingRow) {
-    setClip({ kind: "drawing", id: d.id, name: d.drawing_no, from: d.folder_path });
-    setMsg(""); setErr("");
-  }
-  // Why pasting into `target` is not possible (null = fine). target null = top level (folders only).
-  function pasteBlock(target: string | null): string | null {
-    if (!clip) return "Nothing cut";
-    if (clip.kind === "drawing") {
+  // Why moving these items into `target` is not possible (null = fine). target null = top level (folders only).
+  function blockReason(kind: "drawing" | "folder", ids: string[], target: string | null): string | null {
+    if (!ids.length) return "Nothing chosen";
+    if (kind === "drawing") {
       if (!target) return "Choose a folder";
-      const d = data?.items.find((x) => x.id === clip.id);
-      if (d && d.folder_id === target) return "It is already in this folder";
+      if (ids.every((id) => rowOf(id)?.folder_id === target)) return "Already in this folder";
       return null;
     }
-    const f = t.byId.get(clip.id);
+    const f = t.byId.get(ids[0]);
     if (!f) return "Folder not found";
     if ((f.parent_id ?? null) === target) return "It is already here";
-    if (target && t.path(target).some((x) => x.id === clip.id)) return "A folder cannot go inside itself";
+    if (target && blockedFor(f.id).has(target)) return "A folder cannot go inside itself";
     return null;
   }
-  async function paste(target: string | null) {
-    if (!clip || busy) return;
-    const why = pasteBlock(target);
+  async function refreshList() {
+    if (sel) dc.search({ folder_id: sel, include_sub: sub, q: dq, status, sort: "drawing_no", dir: "asc", page, size: 25 }).then(setData).catch(() => {});
+  }
+  // Moves drawings (one call each) or one folder, then offers Undo.
+  async function moveItems(kind: "drawing" | "folder", ids: string[], target: string | null, label?: string) {
+    const what0 = label ?? (kind === "folder" ? `folder “${t.byId.get(ids[0])?.name ?? ""}”` : ids.length === 1 ? `“${rowOf(ids[0])?.drawing_no ?? "drawing"}”` : `${ids.length} drawings`);
+    const why = blockReason(kind, ids, target);
     if (why) { setErr(why); return; }
     setBusy(true); setErr(""); setMsg("");
-    const where = target ? t.path(target).map((x) => x.name).join(" › ") : "the top level";
-    try {
-      if (clip.kind === "drawing") await dc.moveDrawing(clip.id, target as string);
-      else await dc.moveFolder(clip.id, target);
-      setMsg(`Moved “${clip.name}” to ${where}.`);
-      setClip(null);
-      await loadFolders();
-      if (target) { setOpenIds((s) => { const n = new Set(s); t.path(target).forEach((x) => n.add(x.id)); n.add(target); return n; }); }
-      if (sel) dc.search({ folder_id: sel, include_sub: sub, q: dq, status, sort: "drawing_no", dir: "asc", page, size: 25 }).then(setData).catch(() => {});
-    } catch (e) { setErr(apiError(e, "Could not move it.")); }
-    finally { setBusy(false); }
+    const done: { kind: "drawing" | "folder"; id: string; back: string | null }[] = [];
+    const failed: string[] = [];
+    for (const id of ids) {
+      try {
+        if (kind === "drawing") {
+          const back = rowOf(id)?.folder_id ?? null;
+          if (back === target) continue;
+          await dc.moveDrawing(id, target as string); done.push({ kind, id, back });
+        } else {
+          const back = t.byId.get(id)?.parent_id ?? null;
+          await dc.moveFolder(id, target); done.push({ kind, id, back });
+        }
+      } catch (e) { failed.push(apiError(e, "Could not move it.")); }
+    }
+    setBusy(false); setClip(null); setMoveDlg(null); setPicked(new Set());
+    if (done.length) {
+      const what = done.length === ids.length ? what0 : `${done.length} of ${ids.length} drawings`;
+      setMsg(`Moved ${what} to ${folderLabel(target)}.`);
+      setUndo({ items: done });
+      if (target) setOpenIds((st) => { const n = new Set(st); t.path(target).forEach((x) => n.add(x.id)); return n; });
+    }
+    if (failed.length) setErr(failed.length === 1 ? failed[0] : `${failed.length} could not be moved: ${failed[0]}`);
+    await loadFolders(); await refreshList();
   }
-  // Ctrl+X cuts the open folder (or the focused drawing row), Ctrl+V pastes into the open folder, Esc cancels.
+  async function undoMove() {
+    if (!undo) return;
+    const items = undo.items; setUndo(null);
+    setBusy(true); setErr("");
+    try {
+      for (const it of items) {
+        if (it.kind === "drawing" && it.back) await dc.moveDrawing(it.id, it.back);
+        if (it.kind === "folder") await dc.moveFolder(it.id, it.back);
+      }
+      setMsg("Move undone - everything is back where it was.");
+    } catch (e) { setErr(apiError(e, "Could not undo the move.")); }
+    finally { setBusy(false); await loadFolders(); await refreshList(); }
+  }
+  useEffect(() => { if (!undo) return; const tm = setTimeout(() => setUndo(null), 30000); return () => clearTimeout(tm); }, [undo]);
+  function paste(target: string | null) { if (clip) moveItems(clip.kind, clip.ids, target, clip.kind === "folder" ? `folder “${clip.name}”` : clip.ids.length === 1 ? `“${clip.name}”` : clip.name); }
+  function openMoveDialog(kind: "drawing" | "folder", ids: string[]) {
+    const label = kind === "folder" ? `folder “${t.byId.get(ids[0])?.name ?? ""}”` : ids.length === 1 ? `“${rowOf(ids[0])?.drawing_no ?? ""}”` : `${ids.length} drawings`;
+    setMoveTo(""); setErr(""); setMsg(""); setMoveDlg({ kind, ids, label });
+  }
+  // Drag & drop: a drawing row (or all ticked rows) or a folder dropped on a folder.
+  const DND = "application/x-nibl-dc";
+  function dragStart(e: React.DragEvent, kind: "drawing" | "folder", id: string) {
+    const ids = kind === "drawing" && picked.has(id) ? [...picked] : [id];
+    const label = kind === "folder" ? `folder “${t.byId.get(id)?.name ?? ""}”` : ids.length === 1 ? `“${rowOf(id)?.drawing_no ?? "drawing"}”` : `${ids.length} drawings`;
+    e.dataTransfer.setData(DND, JSON.stringify({ kind, ids, label }));
+    e.dataTransfer.effectAllowed = "move";
+  }
+  function dropProps(target: string) {
+    if (!isAdmin) return {};
+    return {
+      onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(DND)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (overId !== target) setOverId(target); } },
+      onDragLeave: () => setOverId((o) => (o === target ? null : o)),
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault(); setOverId(null);
+        try { const p = JSON.parse(e.dataTransfer.getData(DND)); moveItems(p.kind, p.ids, target, p.label); } catch { /* not ours */ }
+      },
+    };
+  }
+  // Ctrl+X cuts the ticked / focused drawings or the open folder, Ctrl+V pastes into the open folder, Esc cancels.
   useEffect(() => {
     if (!isAdmin) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (moveDlg || (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable))) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === "x") {
         const rowId = el?.closest?.("tr[data-id]")?.getAttribute("data-id");
-        const row = rowId ? data?.items.find((x) => x.id === rowId) : undefined;
-        if (row) { e.preventDefault(); cutDrawing(row); }
+        if (picked.size) { e.preventDefault(); cutDrawings([...picked]); }
+        else if (rowId && rowOf(rowId)) { e.preventDefault(); cutDrawings([rowId]); }
         else if (sel && t.byId.get(sel)) { e.preventDefault(); cutFolder(t.byId.get(sel)!); }
       } else if ((e.ctrlKey || e.metaKey) && k === "v" && clip && sel) { e.preventDefault(); paste(sel); }
       else if (k === "escape" && clip) setClip(null);
@@ -133,7 +200,8 @@ export default function Tree() {
     const open = openIds.has(f.id);
     return (
       <div key={f.id}>
-        <div className={`flex items-center rounded-md ${sel === f.id ? "bg-brand-50 text-brand-700" : "hover:bg-page"} ${clip?.kind === "folder" && clip.id === f.id ? "opacity-50 outline-1 outline-dashed outline-brand-300" : ""}`}>
+        <div {...dropProps(f.id)} draggable={isAdmin} onDragStart={(e) => dragStart(e, "folder", f.id)} onDragEnd={() => setOverId(null)}
+          className={`flex items-center rounded-md ${overId === f.id ? "bg-brand-100 ring-2 ring-brand-400" : sel === f.id ? "bg-brand-50 text-brand-700" : "hover:bg-page"} ${clip?.kind === "folder" && clip.ids[0] === f.id ? "opacity-50 outline-1 outline-dashed outline-brand-300" : ""}`}>
           <button onClick={() => toggle(f.id)} className={`grid h-7 w-6 place-items-center text-ink-400 ${kids.length ? "" : "invisible"}`} aria-label={open ? "Collapse" : "Expand"}>
             <span style={{ transform: `rotate(${open ? 90 : 0}deg)` }} className="inline-block transition-transform">›</span>
           </button>
@@ -148,6 +216,7 @@ export default function Tree() {
 
   const cur = sel ? t.byId.get(sel) : undefined;
   const children = sel ? t.kids.get(sel) ?? [] : [];
+  const showFolder = sub && children.length > 0;          // the Folder column only matters when subfolders are included
 
   return (
     <div className="tr-grid">
@@ -170,27 +239,33 @@ export default function Tree() {
             <div className="tr-actions">
               <button className={btnSm} onClick={() => { setEdit({ mode: "new", parent: cur.id, name: "" }); setDel(false); }}>+ Subfolder</button>
               <button className={btnSm} onClick={() => { setEdit({ mode: "rename", parent: cur.parent_id, name: cur.name }); setDel(false); }}>Rename</button>
-              <button className={btnSm} onClick={() => cutFolder(cur)} title="Cut this folder (Ctrl+X), then open the new place and Paste (Ctrl+V)">✂ Cut</button>
+              <button className={btnSm} onClick={() => openMoveDialog("folder", [cur.id])} title="Move this folder somewhere else (or drag it in the tree on the left)">Move to…</button>
               <button className={btnSm} onClick={() => { setDel(true); setEdit(null); }}>Delete</button>
               <button className={btnPrimary} onClick={() => nav(`/upload?folder=${cur.id}`)}>Upload drawing here</button>
             </div>
           )}
         </div>
         <div className="px-4 pt-3"><ErrorLine>{err}</ErrorLine></div>
-        {msg && <div className="mx-4 mb-2 rounded-lg border border-ok/25 bg-ok-bg px-3 py-2 text-[13px] font-semibold text-ok">{msg}</div>}
+        {msg && (
+          <div className="dc-pop mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-ok/25 bg-ok-bg px-3 py-2 text-[13px] font-semibold text-ok">
+            <span className="flex-1">✓ {msg}</span>
+            {undo && <button className={btnSm} disabled={busy} onClick={undoMove}>↶ Undo</button>}
+            <button className="px-1 text-ok/70 hover:text-ok" aria-label="Close" onClick={() => { setMsg(""); setUndo(null); }}>✕</button>
+          </div>
+        )}
         {isAdmin && clip && (() => {
-          const why = pasteBlock(sel);
+          const why = blockReason(clip.kind, clip.ids, sel);
           return (
             <div className="dc-pop mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-brand-300 bg-brand-50 px-3 py-2.5 text-[13px]">
               <span className="text-[16px]" aria-hidden>✂</span>
               <span className="min-w-0 flex-1">
-                <b className="text-ink-900">{clip.kind === "folder" ? "Folder" : "Drawing"} “{clip.name}”</b> <span className="text-ink-500">is cut (from {clip.from}).</span>
+                <b className="text-ink-900">{clip.kind === "folder" ? `Folder “${clip.name}”` : clip.ids.length === 1 ? `Drawing “${clip.name}”` : clip.name}</b> <span className="text-ink-500">is cut (from {clip.from}).</span>
                 <span className="block text-[12px] text-ink-500">Open the folder where it should go, then press <b>Paste here</b> or Ctrl+V. Esc cancels. Nothing moves until you paste.</span>
               </span>
               <button className={btnPrimary} disabled={busy || !!why} title={why ?? ""} onClick={() => paste(sel)}>
                 {busy ? "Moving…" : cur ? `Paste into “${cur.name}”` : "Paste here"}
               </button>
-              {clip.kind === "folder" && <button className={btn} disabled={busy || !!pasteBlock(null)} title={pasteBlock(null) ?? ""} onClick={() => paste(null)}>Paste at top level</button>}
+              {clip.kind === "folder" && <button className={btn} disabled={busy || !!blockReason("folder", clip.ids, null)} title={blockReason("folder", clip.ids, null) ?? ""} onClick={() => paste(null)}>Paste at top level</button>}
               <button className={btn} disabled={busy} onClick={() => setClip(null)}>Cancel</button>
             </div>
           );
@@ -218,7 +293,7 @@ export default function Tree() {
             {children.length > 0 && (
               <div className="tr-chips border-b border-divider px-4 pb-4">
                 {children.map((k) => (
-                  <button key={k.id} onClick={() => pick(k.id)} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2.5 text-left text-[13px] font-semibold hover:border-brand-200 hover:bg-brand-50">
+                  <button key={k.id} onClick={() => pick(k.id)} {...dropProps(k.id)} className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-[13px] font-semibold hover:border-brand-200 hover:bg-brand-50 ${overId === k.id ? "border-brand-400 bg-brand-100 ring-2 ring-brand-400" : "border-line"}`}>
                     <span className="truncate">📁 {k.name}</span><span className="text-[11px] font-normal text-ink-400">{nf(t.total.get(k.id) ?? 0)}</span>
                   </button>
                 ))}
@@ -233,17 +308,31 @@ export default function Tree() {
               </div>
               {children.length > 0 && <label className="tr-sub text-[12px] text-ink-700"><input type="checkbox" checked={sub} onChange={(e) => setSub(e.target.checked)} /> Include subfolders</label>}
             </div>
+            {isAdmin && picked.size > 0 && (
+              <div className="dc-pop mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-[13px]">
+                <b className="flex-1 text-ink-900">{picked.size} {picked.size === 1 ? "drawing" : "drawings"} selected</b>
+                <button className={btnPrimary} onClick={() => openMoveDialog("drawing", [...picked])}>Move to…</button>
+                <button className={btn} onClick={() => setPicked(new Set())}>Clear</button>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="tr-table">
-                <thead className="border-y border-line bg-brand-50/60"><tr><th className={th}>Drawing</th><th className={th}>Drawing no.</th>{sub && <th className={`${th} tr-c-folder`}>Folder</th>}<th className={th}>Rev</th><th className={th}>Status</th><th className={`${th} tr-c-upd`}>Updated</th>{isAdmin && <th className={th}><span className="sr-only">Cut</span></th>}</tr></thead>
+                <thead className="border-y border-line bg-brand-50/60"><tr>{isAdmin && <th className={`${th} w-8 pr-0`}><input type="checkbox" aria-label="Select all drawings on this page" className="h-4 w-4 accent-brand-600"
+                  checked={!!data?.items.length && data.items.every((x) => picked.has(x.id))}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(data?.items.map((x) => x.id)) : new Set())} /></th>}<th className={th}>Drawing</th><th className={th}>Drawing no.</th>{showFolder && <th className={`${th} tr-c-folder`}>Folder</th>}<th className={th}>Rev</th><th className={th}>Status</th><th className={`${th} tr-c-upd`}>Updated</th>{isAdmin && <th className={th}><span className="sr-only">Move</span></th>}</tr></thead>
                 <tbody className="divide-y divide-divider">
                   {data?.items.map((d) => (
                     <tr key={d.id} data-id={d.id} tabIndex={0} onClick={() => nav(`/view/${d.id}`)} onKeyDown={(e) => { if (e.key === "Enter") nav(`/view/${d.id}`); }}
-                      className={`cursor-pointer hover:bg-hover focus:bg-brand-50/60 focus:outline-none ${clip?.kind === "drawing" && clip.id === d.id ? "opacity-50" : ""}`}>
+                      draggable={isAdmin} onDragStart={(e) => dragStart(e, "drawing", d.id)} onDragEnd={() => setOverId(null)}
+                      className={`cursor-pointer hover:bg-hover focus:bg-brand-50/60 focus:outline-none ${picked.has(d.id) ? "bg-brand-50/70" : ""} ${clip?.kind === "drawing" && clip.ids.includes(d.id) ? "opacity-50" : ""}`}>
+                      {isAdmin && <td className={`${td} w-8 pr-0`} onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${d.drawing_no}`} className="h-4 w-4 accent-brand-600" checked={picked.has(d.id)}
+                        onChange={(e) => setPicked((st) => { const n = new Set(st); if (e.target.checked) n.add(d.id); else n.delete(d.id); return n; })} /></td>}
                       <td className={`${td} tr-name font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]`}>{d.drawing_no}</td><td className={`${td} whitespace-nowrap font-mono text-[12.5px]`}>{d.drawing_number || <span className="text-ink-300">—</span>}</td>
-                      {sub && <td className={`${td} tr-c-folder whitespace-nowrap text-ink-400`}>{d.folder_path.split(" › ").slice(-1)[0]}</td>}
+                      {showFolder && <td className={`${td} tr-c-folder whitespace-nowrap text-ink-400`}>{d.folder_path.split(" › ").slice(-1)[0]}</td>}
                       <td className={`${td} whitespace-nowrap font-mono`}>{revCell(d.rev_label)}</td><td className={`${td} whitespace-nowrap`}><Pill s={d.status} /></td><td className={`${td} tr-c-upd whitespace-nowrap`}>{fmtDate(d.updated_at)}</td>
-                      {isAdmin && <td className={`${td} whitespace-nowrap text-right`}><button className={btnSm} title="Cut this drawing (or focus the row and press Ctrl+X)" onClick={(e) => { e.stopPropagation(); cutDrawing(d); }}>✂ Cut</button></td>}
+                      {isAdmin && <td className={`${td} whitespace-nowrap text-right`}><div className="flex justify-end gap-1.5">
+                        <button className={btnSm} title="Move this drawing to another folder (or drag the row onto a folder on the left)" onClick={(e) => { e.stopPropagation(); openMoveDialog("drawing", [d.id]); }}>Move</button>
+                      </div></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -254,6 +343,21 @@ export default function Tree() {
           </>
         )}
       </div>
+      {moveDlg && (() => {
+        const off = moveDlg.kind === "folder" ? blockedFor(moveDlg.ids[0]) : undefined;
+        const why = moveTo ? blockReason(moveDlg.kind, moveDlg.ids, moveTo) : null;
+        return (
+          <Modal title={`Move ${moveDlg.label}`} subtitle="Choose the folder it should go into. Revisions, history and reviews move with it." onClose={() => !busy && setMoveDlg(null)} width="max-w-lg">
+            <FolderSelect inline folders={folders} value={moveTo} onChange={setMoveTo} disabledIds={off} startOpenId={moveDlg.kind === "folder" ? t.byId.get(moveDlg.ids[0])?.parent_id ?? null : sel} />
+            <p className="mt-2 min-h-[20px] text-[12px] text-ink-500">{moveTo ? <>Move to <b className="text-ink-900">{folderLabel(moveTo)}</b>{why && <span className="text-danger"> - {why}</span>}</> : "Click a folder above, or search for it."}</p>
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              {moveDlg.kind === "folder" && <button className={btn} disabled={busy || !!blockReason("folder", moveDlg.ids, null)} onClick={() => moveItems("folder", moveDlg.ids, null, moveDlg.label)}>Move to top level</button>}
+              <button className={btn} disabled={busy} onClick={() => setMoveDlg(null)}>Cancel</button>
+              <button className={btnPrimary} disabled={busy || !moveTo || !!why} onClick={() => moveItems(moveDlg.kind, moveDlg.ids, moveTo, moveDlg.label)}>{busy ? "Moving…" : "Move here"}</button>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

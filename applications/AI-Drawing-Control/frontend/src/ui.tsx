@@ -58,7 +58,7 @@ export const btnDanger = "inline-flex items-center justify-center gap-1.5 rounde
 export const field = "rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink-900 outline-none focus:border-brand-300 focus:ring-2 focus:ring-brand-100";
 export const input = `${field} w-full`;
 export const card = "rounded-xl border border-line bg-white shadow-card";
-export const th = "px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500";
+export const th = "whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500";
 export const td = "px-4 py-2.5 text-[13px] text-ink-700";
 
 export function PageHead({ title, sub, right }: { title: string; sub?: string; right?: ReactNode }) {
@@ -143,9 +143,18 @@ function FolderIcon({ open, active }: { open?: boolean; active?: boolean }) {
 }
 
 /** Folder picker that looks like a folder tree: click to open folders, click a name to choose it, or search. */
-export function FolderSelect({ folders, value, onChange, id }: { folders: Folder[]; value: string; onChange: (v: string) => void; id?: string }) {
+export function FolderSelect({ folders, value, onChange, id, inline = false, disabledIds, startOpenId }: {
+  folders: Folder[]; value: string; onChange: (v: string) => void; id?: string;
+  /** inline: the tree is always shown (inside a dialog), no drop-down button */
+  inline?: boolean;
+  /** folders that cannot be chosen (e.g. the folder being moved and its subfolders) */
+  disabledIds?: Set<string>;
+  /** open the tree down to this folder at the start (e.g. where the item is now) */
+  startOpenId?: string | null;
+}) {
   const t = useFolderTree(folders);
-  const [open, setOpen] = useState(false);
+  const [openState, setOpen] = useState(false);
+  const open = inline || openState;
   const [q, setQ] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const box = useRef<HTMLDivElement>(null);
@@ -155,23 +164,25 @@ export function FolderSelect({ folders, value, onChange, id }: { folders: Folder
   useEffect(() => {
     if (!open) return;
     // Open the tree down to the chosen folder; top folders are always open.
-    setExpanded((s) => { const n = new Set(s); (t.kids.get(null) ?? []).forEach((f) => n.add(f.id)); selPath.forEach((f) => n.add(f.id)); return n; });
+    setExpanded((s) => { const n = new Set(s); (t.kids.get(null) ?? []).forEach((f) => n.add(f.id)); selPath.forEach((f) => n.add(f.id)); if (startOpenId) t.path(startOpenId).forEach((f) => n.add(f.id)); return n; });
     setTimeout(() => search.current?.focus(), 0);
+    if (inline) return;
     const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const choose = (fid: string) => { onChange(fid); setOpen(false); setQ(""); };
+  const choose = (fid: string) => { if (disabledIds?.has(fid)) return; onChange(fid); if (!inline) { setOpen(false); setQ(""); } };
   const toggle = (fid: string) => setExpanded((s) => { const n = new Set(s); if (n.has(fid)) n.delete(fid); else n.add(fid); return n; });
   const ql = q.trim().toLowerCase();
-  const matches = ql ? folders.filter((f) => f.name.toLowerCase().includes(ql)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, 60) : [];
+  const matches = ql ? folders.filter((f) => f.name.toLowerCase().includes(ql) && !disabledIds?.has(f.id)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, 60) : [];
 
   const row = (f: Folder, depth: number): ReactNode => {
     const kids = t.kids.get(f.id) ?? [];
     const isOpen = expanded.has(f.id);
     const active = f.id === value;
+    const off = !!disabledIds?.has(f.id);
     return (
       <div key={f.id}>
         <div className={`group flex items-center rounded-md pr-2 ${active ? "bg-brand-50 text-brand-700" : "hover:bg-brand-50/60"}`} style={{ paddingLeft: 6 + depth * 18 }}>
@@ -179,7 +190,7 @@ export function FolderSelect({ folders, value, onChange, id }: { folders: Folder
             className={`grid h-7 w-6 shrink-0 place-items-center text-ink-400 hover:text-ink-700 ${kids.length ? "" : "invisible"}`}>
             <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden className={`transition-transform ${isOpen ? "rotate-90" : ""}`}><path fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" /></svg>
           </button>
-          <button type="button" onClick={() => choose(f.id)} className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-[13px]">
+          <button type="button" onClick={() => choose(f.id)} disabled={off} title={off ? "Not possible here" : undefined} className={`flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-[13px] ${off ? "cursor-not-allowed opacity-40" : ""}`}>
             <FolderIcon open={isOpen && kids.length > 0} active={active} />
             <span className={`truncate ${active ? "font-semibold" : "text-ink-900"}`}>{f.name}</span>
             {active && <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className="ml-auto shrink-0 text-brand-600"><path fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" d="m5 12.5 4.5 4.5L19 7.5" /></svg>}
@@ -192,8 +203,8 @@ export function FolderSelect({ folders, value, onChange, id }: { folders: Folder
   };
 
   return (
-    <div ref={box} className="relative" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
-      <button type="button" id={id} onClick={() => setOpen((o) => !o)} aria-haspopup="tree" aria-expanded={open}
+    <div ref={box} className="relative" onKeyDown={(e) => { if (!inline && e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
+      {!inline && <button type="button" id={id} onClick={() => setOpen((o) => !o)} aria-haspopup="tree" aria-expanded={open}
         className={`${input} flex items-center gap-2 text-left ${open ? "border-brand-600 ring-2 ring-brand-600/15" : ""}`}>
         <FolderIcon active={!!value} />
         {value && selPath.length ? (
@@ -203,14 +214,14 @@ export function FolderSelect({ folders, value, onChange, id }: { folders: Folder
           </span>
         ) : <span className="flex-1 text-[13px] text-ink-400">Choose a folder…</span>}
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className={`shrink-0 text-ink-400 transition-transform ${open ? "rotate-180" : ""}`}><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" /></svg>
-      </button>
+      </button>}
       {open && (
-        <div className="dc-pop absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+        <div className={inline ? "overflow-hidden rounded-xl border border-line bg-white" : "dc-pop absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-line bg-white shadow-xl"}>
           <div className="border-b border-divider p-2">
             <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search folders…" className={`${input} py-1.5 text-[13px]`}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (matches[0]) choose(matches[0].id); } }} />
           </div>
-          <div className="max-h-[320px] overflow-y-auto p-1.5" role="tree">
+          <div className={`${inline ? "h-[300px]" : "max-h-[320px]"} overflow-y-auto p-1.5`} role="tree">
             {ql ? (
               matches.length ? matches.map((f) => {
                 const p = t.path(f.id);

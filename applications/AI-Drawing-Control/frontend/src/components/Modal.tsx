@@ -1,5 +1,6 @@
 // src/components/Modal.tsx
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 
 /**
@@ -50,7 +51,9 @@ export function Modal({
     };
   }, []);
 
-  return (
+  // Rendered on <body>: the page wrapper animates (transform), which would otherwise trap the
+  // dialog under the top bar and leave the sidebar undimmed.
+  return createPortal(
     <div
       className="dc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       onMouseDown={(e) => {
@@ -69,7 +72,8 @@ export function Modal({
         {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
