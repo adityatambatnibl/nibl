@@ -20,7 +20,7 @@ function PdfPane({ url, title }: { url: string; title: string }) {
   }, []);
   useEffect(() => {
     if (!overlay) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOverlay(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setOverlay(false); } };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [overlay]);

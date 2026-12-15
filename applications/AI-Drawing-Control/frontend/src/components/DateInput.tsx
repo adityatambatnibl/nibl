@@ -125,7 +125,7 @@ export function DateInput({
       const t = e.target as Node;
       if (!pop.current?.contains(t) && !btn.current?.contains(t)) close();
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { close(); inp.current?.focus(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); inp.current?.focus(); } };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };

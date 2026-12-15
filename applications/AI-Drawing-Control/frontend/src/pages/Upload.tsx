@@ -61,7 +61,7 @@ function UploadInner() {
   }
 
   return (
-    <div>
+    <div data-esc-keep={file || number.trim() ? "1" : undefined}>
       <PageHead title="Upload Drawing" sub="Controlled PDF copies only — any other format is rejected" />
       <div className="mb-4 inline-flex rounded-lg border border-line bg-white p-1">
         {(["new", "revise"] as const).map((k) => (

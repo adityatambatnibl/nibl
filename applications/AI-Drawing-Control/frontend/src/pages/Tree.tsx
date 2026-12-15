@@ -210,7 +210,7 @@ export default function Tree() {
         else if (rowId && rowOf(rowId)) { e.preventDefault(); cutDrawings([rowId]); }
         else if (sel && t.byId.get(sel)) { e.preventDefault(); cutFolder(t.byId.get(sel)!); }
       } else if ((e.ctrlKey || e.metaKey) && k === "v" && clip && sel) { e.preventDefault(); paste(sel); }
-      else if (k === "escape" && clip) setClip(null);
+      else if (k === "escape" && clip) { e.preventDefault(); setClip(null); }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

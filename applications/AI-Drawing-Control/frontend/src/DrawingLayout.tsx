@@ -90,6 +90,26 @@ export default function DrawingLayout() {
       .catch(() => { setWhy("Drawing Control could not be reached. Please try again later."); setState("denied"); });
   }, [refresh]);
 
+  // Esc anywhere in Drawing Control goes back to the Drawings page (http://nibl/drawing-control) - 15 Dec 2026.
+  // Not when the Esc already closed something (dialog, picker, calendar, enlarged view, bell, Cut), not while
+  // typing in a box, and not on a half-filled Upload form.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) {
+        el.blur();                                   // first Esc leaves the box, the next one goes to Drawings
+        return;
+      }
+      if (open) { setOpen(false); return; }          // phone menu open: close it first
+      if (document.querySelector("[role=dialog], [aria-modal=true], [data-esc-keep]")) return;
+      if (location.pathname === "/") return;
+      nav("/");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, location.pathname, nav]);
+
   if (state === "denied") {
     return (
       <div className="grid min-h-screen place-items-center bg-page p-6">

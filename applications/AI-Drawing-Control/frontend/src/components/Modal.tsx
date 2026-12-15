@@ -40,7 +40,7 @@ export function Modal({
     document.body.style.overflow = "hidden";
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeRef.current();
+      if (e.key === "Escape") { e.preventDefault(); closeRef.current(); }   // handled: Esc does not also go to Drawings
     };
     document.addEventListener("keydown", onKey);
 
